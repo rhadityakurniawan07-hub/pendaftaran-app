@@ -19,17 +19,18 @@ export default function Home() {
 
   const [, setIsFormOpen] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isSensored, setIsSensored] = useState(true);
 
-  const [adminClickCount, setAdminClickCount] = useState(0);
-  const [lastAdminClickTime, setLastAdminClickTime] = useState(0);
   const [isAdminModeFase2, setIsAdminModeFase2] = useState(false);
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
   const [isAdminLoggedIn, setIsAdminLoggedIn] = useState(false);
+  const [currentUserEmail, setCurrentUserEmail] = useState("");
   const [adminUsername, setAdminUsername] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
   const [adminError, setAdminError] = useState("");
   const [showAdminToast, setShowAdminToast] = useState(false);
+  const [showLockedToast, setShowLockedToast] = useState(false);
   const [adminLoading, setAdminLoading] = useState(false);
   const [wargaList, setWargaList] = useState<Array<{id:number;nama:string;nik:string;email:string;nomorKk?:string;namaKk?:string;tempatLahir?:string;tanggalLahir?:string;jenisKelamin?:string;golonganDarah?:string;agama?:string;statusPerkawinan?:string;statusKeluarga?:string;kewarganegaraan?:string;pendidikan?:string;pekerjaan?:string;nomorHp?:string;alamat?:string;desa?:string;rt?:string;rw?:string;kecamatan?:string;kabupaten?:string;provinsi?:string;statusKependudukan?:string;statusTinggal?:string;statusWarga?:string;disabilitas?:string;bantuanSosial?:string;keterangan?:string;registeredBy?:string;createdAt?:string;updatedAt?:string}>>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -86,15 +87,55 @@ export default function Home() {
     try {
       if (typeof window !== "undefined") {
         const s = localStorage.getItem("officerSlots");
-        if (s) return JSON.parse(s);
+        if (s) {
+          const parsed = JSON.parse(s) as Array<{id:number;name?:string;email?:string;ip?:string;active?:boolean;role?:string}>;
+          const base = Array.from({length:3},(_,i)=>({id:i+1,name:"",email:"",ip:"",active:false,role:"petugas" as const}));
+          const seenEmails = new Set<string>();
+          return base.map(b=>{
+            const p = parsed.find(x=>x.id===b.id);
+            if (!p) return b;
+            const email = (p.email??"").trim().toLowerCase();
+            // Perbaiki duplikat lama: satu email hanya boleh menempati satu slot aktif.
+            if (p.active && email && seenEmails.has(email)) {
+              return b;
+            }
+            if (p.active && email) seenEmails.add(email);
+            return {...b, name:p.name??"", email:p.email??"", ip:p.ip??"", active:!!p.active, role:p.role==="admin"?"admin" as const:"petugas" as const};
+          });
+        }
       }
     } catch {}
-    return Array.from({length:6},(_,i)=>({id:i+1,name:"",email:"",ip:"",active:false,role:"petugas" as const}));
+    return Array.from({length:3},(_,i)=>({id:i+1,name:"",email:"",ip:"",active:false,role:"petugas" as const}));
   });
   useEffect(()=>{ if(typeof window!=="undefined") localStorage.setItem("officerSlots", JSON.stringify(slots)); },[slots]);
 
   const activeCount = slots.filter(s=>s.active).length;
   const activeOfficer = slots.find(s=>s.active);
+
+  // Isi slot secara idempoten: user yang sama (email) selalu memakai slotnya sendiri.
+  const fillSlotForUser = useCallback((prev: typeof slots, u: {name:string; email:string; role:"admin"|"petugas"}) => {
+    const key = u.email.trim().toLowerCase();
+    if (prev.some(s=>s.active && s.email.trim().toLowerCase()===key)) return prev;
+    const empty = prev.find(s=>!s.active);
+    if (!empty) return prev;
+    return prev.map(s=> s.id===empty.id ? {...s, name:u.name, email:u.email, ip:"sesi-cookie", active:true, role:u.role} : s);
+  }, []);
+  // Kosongkan hanya slot milik email tersebut (dipanggil saat logout eksplisit).
+  const releaseSlotByEmail = (prev: typeof slots, email: string) => {
+    const key = email.trim().toLowerCase();
+    if (!key) return prev;
+    return prev.map(s=> s.active && s.email.trim().toLowerCase()===key ? {...s, name:"", email:"", ip:"", active:false} : s);
+  };
+
+  // Modal Manajemen Login Petugas hanya untuk Admin. Petugas: toast terkunci.
+  const openOfficerModal = () => {
+    if (!isAdminLoggedIn) {
+      setShowLockedToast(true);
+      setTimeout(() => setShowLockedToast(false), 3000);
+      return;
+    }
+    setIsModalOpen(true);
+  };
 
   // Cek sesi cookie saat halaman dimuat (auto-login petugas & admin via JWT httpOnly cookie)
   const sessionCheckedRef = useRef(false);
@@ -111,15 +152,8 @@ export default function Home() {
         setMustChangeSecret(profile.mustChangeSecret === true);
 
         const isSuperAdmin = profile.role === "super_admin";
-        setSlots(prev => {
-          const empty = prev.find(s => !s.active);
-          if (!empty) return prev;
-          return prev.map(s =>
-            s.id === empty.id
-              ? { ...s, name: profile.nama, email: profile.email, ip: "sesi-cookie", active: true, role: "petugas" as const }
-              : s,
-          );
-        });
+        setSlots(prev => fillSlotForUser(prev, { name: profile.nama, email: profile.email, role: isSuperAdmin ? "admin" : "petugas" }));
+        setCurrentUserEmail(profile.email);
         setIsAdminLoggedIn(isSuperAdmin);
         setFase(3);
         setDashboardView("dashboard");
@@ -128,7 +162,7 @@ export default function Home() {
         // cookie tidak ada / server tidak terjangkau -> tetap di Fase 1
       }
     })();
-  }, []);
+  }, [fillSlotForUser]);
 
   useEffect(()=>{
     if(fase===3 && activeCount===0 && !isAdminLoggedIn){
@@ -160,10 +194,10 @@ export default function Home() {
       setGateError("Format email tidak valid. Gunakan email yang valid (contoh: nama@email.com).");
       return;
     }
-    // Nama diisi sebagai identitas tampil; otorisasi tetap ditentukan server dari akun.
-    const empty = slots.find(s=>!s.active);
-    if(!empty){
-      setGateError(`Maksimal 6 petugas aktif bersamaan (${activeCount}/6). Tunggu slot kosong.`);
+    // Slot penuh hanya menolak user BARU; user yang sudah punya slot memakainya lagi.
+    const hasOwnSlot = slots.some(s=>s.active && s.email.trim().toLowerCase()===inputEmail);
+    if(!hasOwnSlot && !slots.some(s=>!s.active)){
+      setGateError(`Maksimal 3 petugas aktif bersamaan (${activeCount}/3). Tunggu slot kosong.`);
       return;
     }
 
@@ -183,7 +217,8 @@ export default function Home() {
         throw new Error("Respons server tidak valid");
       }
 
-      setSlots(prev=> prev.map(s=> s.id===empty.id ? {...s, name: data.petugas.nama, email: data.petugas.email, ip: "sesi-cookie", active:true, role:"petugas" as const} : s));
+      setSlots(prev=> fillSlotForUser(prev, { name: data.petugas.nama, email: data.petugas.email, role: "petugas" }));
+      setCurrentUserEmail(data.petugas.email);
       setGatePin("");
       setFase(3);
       setIsFormOpen(true);
@@ -202,7 +237,17 @@ export default function Home() {
 
   const handlePetugasLogout = async () => {
     await apiMutate("/api/petugas/logout").catch(() => {});
-    setSlots(prev=> prev.map(s=> s.active ? {...s, name:"", email:"", ip:"", active:false} : s));
+    const em = currentUserEmail || activeOfficer?.email || "";
+    setSlots(prev => {
+      const released = releaseSlotByEmail(prev, em);
+      // Fallback aman: bila email tidak terlacak, kosongkan slot petugas aktif pertama saja.
+      if (released.every((s,i)=>s===prev[i])) {
+        const first = prev.findIndex(s=>s.active && s.role==="petugas");
+        if (first>=0) return prev.map((s,i)=> i===first ? {...s, name:"", email:"", ip:"", active:false} : s);
+      }
+      return released;
+    });
+    setCurrentUserEmail("");
     setGateEmail("");
     setGatePin("");
     setGateError("");
@@ -211,6 +256,7 @@ export default function Home() {
   };
 
   const handleLogout = async (id:number)=>{
+    if (currentUserEmail && slots.find(s=>s.id===id)?.email.toLowerCase()===currentUserEmail.toLowerCase()) setCurrentUserEmail("");
     setSlots(prev=> prev.map(s=> s.id===id? {...s, name:"", email:"", ip:"", active:false}:s));
     await apiMutate("/api/petugas/logout").catch(() => {});
   };
@@ -220,26 +266,13 @@ export default function Home() {
   };
 
   const handleAdminTriggerClick = () => {
-    const now = Date.now();
-    if (now - lastAdminClickTime > 2000) {
-      setAdminClickCount(1);
+    if (fase === 2) {
+      setIsAdminModeFase2(true);
     } else {
-      setAdminClickCount(prev => prev + 1);
+      setIsAdminModalOpen(true);
     }
-    setLastAdminClickTime(now);
-    
-    if (adminClickCount >= 4) {
-      if (fase === 2) {
-        setIsAdminModeFase2(true);
-        setShowAdminToast(true);
-        setTimeout(() => setShowAdminToast(false), 3000);
-      } else {
-        setIsAdminModalOpen(true);
-        setShowAdminToast(true);
-        setTimeout(() => setShowAdminToast(false), 3000);
-      }
-      setAdminClickCount(0);
-    }
+    setShowAdminToast(true);
+    setTimeout(() => setShowAdminToast(false), 3000);
   };
 
   const handleAdminLogin = async (e: React.FormEvent) => {
@@ -263,15 +296,8 @@ export default function Home() {
         throw new Error("Respons server tidak valid");
       }
 
-      setSlots(prev => {
-        const empty = prev.find(s => !s.active);
-        if (!empty) return prev;
-        return prev.map(s =>
-          s.id === empty.id
-            ? { ...s, name: data.admin.username, email: data.admin.email, ip: "sesi-cookie", active: true, role: "petugas" as const }
-            : s,
-        );
-      });
+      setSlots(prev => fillSlotForUser(prev, { name: data.admin.username, email: data.admin.email, role: "admin" }));
+      setCurrentUserEmail(data.admin.email);
 
       setIsAdminLoggedIn(true);
       setIsAdminModeFase2(false);
@@ -298,6 +324,16 @@ export default function Home() {
 
   const handleAdminLogout = async () => {
     await apiMutate("/api/admin/logout").catch(() => {});
+    const em = currentUserEmail || slots.find(s=>s.active && s.role==="admin")?.email || "";
+    setSlots(prev => {
+      const released = releaseSlotByEmail(prev, em);
+      if (released.every((s,i)=>s===prev[i])) {
+        const idx = prev.findIndex(s=>s.active && s.role==="admin");
+        if (idx>=0) return prev.map((s,i)=> i===idx ? {...s, name:"", email:"", ip:"", active:false} : s);
+      }
+      return released;
+    });
+    setCurrentUserEmail("");
     setIsAdminLoggedIn(false);
     setFase(1);
   };
@@ -690,7 +726,7 @@ export default function Home() {
                       <div className="bg-blue-50/70 border border-blue-200 rounded-xl px-4 py-3 flex gap-3">
                         <span className="text-blue-600 mt-0.5">🛡</span>
                         <p className="text-xs sm:text-sm text-blue-800 leading-relaxed">
-                          Akses terbatas: Formulir pendaftaran warga hanya dapat dibuka dan diproses oleh petugas/operator kependudukan yang sah. Maksimal 6 petugas aktif bersamaan.
+                          Akses terbatas: Formulir pendaftaran warga hanya dapat dibuka dan diproses oleh petugas/operator kependudukan yang sah. Maksimal 3 petugas aktif bersamaan.
                         </p>
                       </div>
                       <div className="flex flex-col sm:flex-row gap-3 pt-2">
@@ -723,8 +759,8 @@ export default function Home() {
   // FASE 3 — DASHBOARD WITH DARK SIDEBAR (Gambar 1)
   function Sidebar(){
     return (
-      <aside className="w-[280px] bg-slate-900 text-white flex flex-col shrink-0 min-h-screen">
-        <div className="px-6 py-6 border-b border-slate-800">
+      <aside className={`fixed inset-y-0 left-0 z-40 w-72 max-w-[80vw] lg:w-[280px] lg:max-w-none lg:sticky lg:top-0 h-screen bg-slate-900 text-white flex flex-col shrink-0 overflow-hidden transition-transform duration-300 lg:translate-x-0 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}`}>
+        <div className="px-6 py-5 border-b border-slate-800">
 <div className="flex items-center gap-3">
               <div className="w-9 h-9 bg-indigo-600 rounded-xl flex items-center justify-center text-white font-bold text-sm">⛊</div>
               <div>
@@ -737,6 +773,7 @@ export default function Home() {
                 </h2>
                 <p className="text-[11px] text-slate-400 mt-1">Portal Kependudukan Terpadu</p>
               </div>
+              <button onClick={()=>setSidebarOpen(false)} className="lg:hidden ml-auto w-8 h-8 shrink-0 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-white" aria-label="Tutup menu">✕</button>
             </div>
             {mustChangeSecret && (
               <button onClick={()=>setIsSecretModalOpen(true)}
@@ -746,45 +783,45 @@ export default function Home() {
             )}
         </div>
         {/* Widget Status */}
-        <div className="px-4 py-4">
-          <div className="bg-slate-800 rounded-xl p-4 border border-slate-700">
+        <div className="px-4 py-3">
+          <div className="bg-slate-800 rounded-xl p-3 border border-slate-700">
             <p className="text-xs font-semibold text-slate-300">Sesi Petugas Aktif</p>
-            <p className="text-sm font-bold text-white mt-1">({activeCount}/6 Petugas Login)</p>
+            <p className="text-sm font-bold text-white mt-1">({activeCount}/3 Petugas Login)</p>
             <div className="flex items-center gap-2 mt-3">
               <span className={`w-2 h-2 rounded-full ${activeCount>0?"bg-emerald-400":"bg-slate-500"}`}></span>
               <span className="text-xs text-slate-400">{activeCount>0?"Aktif":"Menunggu"}</span>
             </div>
-            <button onClick={()=>setIsModalOpen(true)} className="mt-3 w-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold py-2 rounded-lg transition">Kelola</button>
+            <button onClick={openOfficerModal} className="mt-3 w-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold py-2 rounded-lg transition">Kelola</button>
           </div>
         </div>
         {/* Navigasi Utama */}
-        <div className="px-4 py-2 flex-1 overflow-y-auto">
+        <div className="px-4 py-2 flex-1 min-h-0 overflow-y-auto no-scrollbar">
           <p className="text-[11px] font-semibold text-slate-500 tracking-widest uppercase px-2 mb-2">Navigasi Utama</p>
           <nav className="space-y-1">
-            <button onClick={()=>setDashboardView("dashboard")} className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium text-left ${dashboardView==="dashboard"?"bg-indigo-600 text-white":"text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+            <button onClick={()=>{setDashboardView("dashboard"); setSidebarOpen(false);}} className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium text-left ${dashboardView==="dashboard"?"bg-indigo-600 text-white":"text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
               <span className="flex items-center gap-3"><span>▦</span> Ringkasan & Dashboard</span>
             </button>
-            <button onClick={()=>setDashboardView("dashboard")} className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm text-left ${dashboardView==="dashboard"?"text-slate-300":"text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+            <button onClick={()=>{setDashboardView("dashboard"); setSidebarOpen(false);}} className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm text-left ${dashboardView==="dashboard"?"text-slate-300":"text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
               <span className="flex items-center gap-3"><span>📝</span> Formulir Pendaftaran</span>
               <span className="text-[10px] bg-emerald-600 text-white px-2 py-0.5 rounded-full font-bold">Aktif</span>
             </button>
-            <button onClick={()=>setDashboardView("dataWarga")} className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium text-left ${dashboardView==="dataWarga"?"bg-indigo-600 text-white":"text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+            <button onClick={()=>{setDashboardView("dataWarga"); setSidebarOpen(false);}} className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium text-left ${dashboardView==="dataWarga"?"bg-indigo-600 text-white":"text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
               <span className="flex items-center gap-3"><span>👥</span> Data Warga</span>
               <span className={`${dashboardView==="dataWarga"?"bg-white text-indigo-700":"bg-slate-700 text-white"} text-xs px-2 py-0.5 rounded-full font-bold`}>{wargaList.length}</span>
             </button>
           </nav>
-          <p className="text-[11px] font-semibold text-slate-500 tracking-widest uppercase px-2 mt-6 mb-2">Administrasi Desa</p>
+          <p className="text-[11px] font-semibold text-slate-500 tracking-widest uppercase px-2 mt-4 mb-2">Administrasi Desa</p>
           <nav className="space-y-1">
-            <button onClick={()=>setIsModalOpen(true)} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white text-sm text-left">
-              <span>🔐</span> Otorisasi Petugas (Admin)
+            <button onClick={()=>{openOfficerModal(); setSidebarOpen(false);}} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-left ${isAdminLoggedIn ? "text-slate-400 hover:bg-slate-800 hover:text-white" : "text-slate-500 opacity-50 cursor-not-allowed"}`} title={isAdminLoggedIn ? undefined : "Terkunci — hanya untuk Admin Desa"}>
+              <span>{isAdminLoggedIn ? "🔐" : "🔒"}</span> Otorisasi Petugas (Admin)
             </button>
-            <button onClick={()=>setDashboardView("laporan")} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-left ${dashboardView==="laporan"?"bg-indigo-600 text-white font-medium":"text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+            <button onClick={()=>{setDashboardView("laporan"); setSidebarOpen(false);}} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-left ${dashboardView==="laporan"?"bg-indigo-600 text-white font-medium":"text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
               <span>📊</span> Laporan Kependudukan
             </button>
             <a className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-slate-500 text-sm"><span>⚙</span> Konfigurasi Sistem</a>
           </nav>
         </div>
-        <div className="px-4 py-4 border-t border-slate-800">
+        <div className="px-4 py-3 border-t border-slate-800">
           {isAdminLoggedIn ? (
             <div className="space-y-3">
               <div className="flex items-center gap-3 p-3 bg-amber-900/30 border border-amber-700/50 rounded-xl">
@@ -824,29 +861,29 @@ export default function Home() {
               <h3 className="text-lg font-bold text-white">Manajemen Login Petugas</h3>
               <span className="bg-white/20 border border-white/30 text-white text-[11px] font-semibold px-2.5 py-1 rounded-full">Otorisasi Admin Desa</span>
             </div>
-            <p className="text-sm text-indigo-100 mt-1">Pemantauan sesi petugas • Maksimal 6 petugas bersamaan</p>
+            <p className="text-sm text-indigo-100 mt-1">Pemantauan sesi petugas • Maksimal 3 petugas bersamaan</p>
           </div>
           <div className="p-6 space-y-5 bg-white overflow-y-auto">
             {/* Ringkasan Kuota - Read Only */}
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
               <div className="flex items-center justify-between">
-                <p className="text-sm font-bold text-slate-900">Kuota Petugas: {activeCount} / 6 Terisi</p>
-                <span className="bg-emerald-100 text-emerald-700 text-xs font-bold px-3 py-1 rounded-full border border-emerald-200">{6-activeCount} Slot Tersedia</span>
+                <p className="text-sm font-bold text-slate-900">Kuota Petugas: {activeCount} / 3 Terisi</p>
+                <span className="bg-emerald-100 text-emerald-700 text-xs font-bold px-3 py-1 rounded-full border border-emerald-200">{3-activeCount} Slot Tersedia</span>
               </div>
               <div className="flex gap-1.5 mt-3">
-                {Array.from({length:6}).map((_,i)=>(
+                {Array.from({length:3}).map((_,i)=>(
                   <div key={i} className={`flex-1 h-2 rounded-full ${i < activeCount ? "bg-indigo-600" : "bg-slate-200"}`}></div>
                 ))}
               </div>
               <div className="flex justify-between mt-1">
-                <span className="text-[10px] text-slate-500 font-medium">1 Slot</span><span className="text-[10px] text-slate-500 font-medium">6 Slot</span>
+                <span className="text-[10px] text-slate-500 font-medium">1 Slot</span><span className="text-[10px] text-slate-500 font-medium">3 Slot</span>
               </div>
               <button onClick={()=>setIsSensored(!isSensored)} className="mt-3 w-full sm:w-auto px-4 py-2 bg-white border border-slate-300 text-slate-700 text-xs font-semibold rounded-lg hover:bg-slate-50">{isSensored?"Buka Sensor":"Tutup Sensor"}</button>
             </div>
 
-            {/* Daftar 6 Slot - Read Only Monitoring */}
+            {/* Daftar 3 Slot - Read Only Monitoring */}
             <div>
-              <p className="text-sm font-bold text-slate-900 mb-3">Daftar 6 Slot Login Petugas</p>
+              <p className="text-sm font-bold text-slate-900 mb-3">Daftar 3 Slot Login Petugas</p>
               <div className="space-y-2">
                 {slots.map(s=>(
                   <div key={s.id} className="flex items-center justify-between p-3 border border-slate-200 rounded-xl bg-white">
@@ -1061,6 +1098,20 @@ export default function Home() {
     );
   }
 
+  function LockedToast(){
+    return (
+      <div className="fixed bottom-6 right-6 z-[90] animate-slide-up">
+        <div className="bg-gradient-to-r from-slate-900 to-slate-800 text-white px-6 py-4 rounded-xl shadow-2xl flex items-center gap-4 border-2 border-slate-500/50 relative overflow-hidden">
+          <span className="w-12 h-12 bg-slate-700/60 rounded-full flex items-center justify-center border-2 border-slate-400/50 text-2xl">🔒</span>
+          <div>
+            <p className="font-black text-base tracking-tight text-white">FITUR TERKUNCI</p>
+            <p className="text-[12px] text-slate-300 font-medium">Otorisasi Petugas (Admin) hanya bisa diakses oleh Admin Desa.</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   function LaporanKependudukan(){
     const maleCount = wargaList.filter(r=>r.jenisKelamin==="Laki-laki").length;
     const femaleCount = wargaList.filter(r=>r.jenisKelamin==="Perempuan").length;
@@ -1131,38 +1182,40 @@ export default function Home() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f1f5f9] flex">
+    <div className="h-screen overflow-hidden bg-[#f1f5f9] flex">
       <Sidebar />
-      <div className="flex-1 flex flex-col min-w-0">
+      {sidebarOpen && <div className="fixed inset-0 bg-black/50 z-30 lg:hidden" onClick={()=>setSidebarOpen(false)} />}
+      <div className="flex-1 flex flex-col min-w-0 h-screen min-h-0">
         {/* Header Konten Kanan */}
-        <header className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between sticky top-0 z-20">
-          <div>
-            <p className="text-[11px] font-semibold tracking-widest text-slate-500 uppercase">PORTAL CIVIC &gt; Sistem Data Warga</p>
-            <h1 className="text-lg font-bold text-slate-900 mt-1">{dashboardView==="laporan" ? "Laporan Kependudukan" : dashboardView==="dataWarga" ? "Data Warga" : "Ringkasan & Dashboard"}</h1>
+        <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20">
+          <button onClick={()=>setSidebarOpen(v=>!v)} className="lg:hidden w-10 h-10 shrink-0 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center text-xl" aria-label="Buka/tutup menu">☰</button>
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold tracking-widest text-slate-500 uppercase truncate">PORTAL CIVIC &gt; Sistem Data Warga</p>
+            <h1 className="text-lg font-bold text-slate-900 mt-1 whitespace-nowrap">{dashboardView==="laporan" ? "Laporan Kependudukan" : dashboardView==="dataWarga" ? "Data Warga" : "Ringkasan & Dashboard"}</h1>
             {dashboardView==="dataWarga" && <p className="text-xs text-slate-500">List data Warga Desa Hannan</p>}
             {dashboardView==="laporan" && <p className="text-xs text-slate-500">PORTAL &gt; LAPORAN KEPENDUDUKAN</p>}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-wrap justify-end">
             {/* Hanya tampil di Fase 3 - Dashboard Utama */}
             {fase === 3 && (
-              <button onClick={()=>setIsModalOpen(true)} className="hidden sm:flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 rounded-full text-xs font-semibold transition cursor-pointer">
+              <button onClick={openOfficerModal} className="hidden sm:flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 rounded-full text-xs font-semibold transition cursor-pointer whitespace-nowrap">
                 <span className={`w-2 h-2 rounded-full ${activeCount>0?"bg-emerald-400 animate-pulse":"bg-slate-500"}`}></span>
-                Area Petugas ({activeCount}/6 Sesi Terisi)
+                Area Petugas ({activeCount}/3 Sesi Terisi)
               </button>
             )}
             {isAdminLoggedIn ? (
-              <button onClick={handleAdminLogout} className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-full transition flex items-center gap-2 cursor-pointer">
+              <button onClick={handleAdminLogout} className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-full transition flex items-center gap-2 cursor-pointer whitespace-nowrap">
                 <span>🚪</span> Keluar / Ganti Admin
               </button>
             ) : (
-              <button onClick={handlePetugasLogout} className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-full transition flex items-center gap-2 cursor-pointer">
+              <button onClick={handlePetugasLogout} className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-full transition flex items-center gap-2 cursor-pointer whitespace-nowrap">
                 <span>🚪</span> Keluar / Ganti Petugas
               </button>
             )}
           </div>
         </header>
 
-        <main className="flex-1 px-6 py-6 space-y-6 overflow-y-auto">
+        <main className="flex-1 min-h-0 w-full min-w-0 px-4 sm:px-6 py-6 space-y-6 overflow-y-auto overflow-x-hidden">
           {dashboardView==="laporan" ? (
             <LaporanKependudukan />
           ) : dashboardView==="dataWarga" ? (
@@ -1394,11 +1447,12 @@ export default function Home() {
           )}
         </main>
       </div>
-      {isModalOpen && <OfficerModal />}
+      {isModalOpen && isAdminLoggedIn && <OfficerModal />}
       {isResetModalOpen && <ResetModal />}
       {isAdminModalOpen && <AdminLoginModal />}
       {isSecretModalOpen && <SecretModal />}
       {showAdminToast && <AdminToast />}
+      {showLockedToast && <LockedToast />}
     </div>
   );
 }
