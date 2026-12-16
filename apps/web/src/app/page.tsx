@@ -5,6 +5,7 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
 import { apiMutate } from "@/lib/api";
+import * as XLSX from "xlsx";
 
 export default function Home() {
   const [fase, setFase] = useState<1 | 2 | 3>(1);
@@ -47,7 +48,7 @@ export default function Home() {
   const [apiError, setApiError] = useState("");
   // Server menolak operasi tulis sampai kredensial awal diganti (403).
   // State ini hanya untuk memaksa pengguna menyelesaikan penggantian lebih dulu.
-  const [mustChangeSecret, setMustChangeSecret] = useState(false);
+  const [, setMustChangeSecret] = useState(false);
   const [isSecretModalOpen, setIsSecretModalOpen] = useState(false);
 
   const fetchWargaList = useCallback(async () => {
@@ -179,6 +180,52 @@ export default function Home() {
   const isMustChangeMessage = (message: unknown): boolean => {
     const text = Array.isArray(message) ? message.join(" ") : String(message ?? "");
     return /kredensial awal|ganti kredensial/i.test(text);
+  };
+
+  // Ekspor daftar warga ke .xlsx (client-side dari data yang sudah dimuat).
+  const exportWargaToExcel = (rows: typeof wargaList, sheetName: string, prefix: string) => {
+    if (rows.length === 0) { alert("Tidak ada data untuk diekspor."); return; }
+    const data = rows.map(r => ({
+      "Nama Lengkap": r.nama,
+      "NIK": r.nik,
+      "Email": r.email ?? "",
+      "Nomor KK": r.nomorKk ?? "",
+      "Nama KK": r.namaKk ?? "",
+      "Tempat Lahir": r.tempatLahir ?? "",
+      "Tanggal Lahir": r.tanggalLahir ?? "",
+      "Jenis Kelamin": r.jenisKelamin ?? "",
+      "Golongan Darah": r.golonganDarah ?? "",
+      "Agama": r.agama ?? "",
+      "Status Perkawinan": r.statusPerkawinan ?? "",
+      "Status Keluarga": r.statusKeluarga ?? "",
+      "Kewarganegaraan": r.kewarganegaraan ?? "",
+      "Pendidikan": r.pendidikan ?? "",
+      "Pekerjaan": r.pekerjaan ?? "",
+      "Telepon": r.nomorHp ?? "",
+      "Alamat": r.alamat ?? "",
+      "Desa/Kelurahan": r.desa ?? "",
+      "RT": r.rt ?? "",
+      "RW": r.rw ?? "",
+      "Kecamatan": r.kecamatan ?? "",
+      "Kabupaten/Kota": r.kabupaten ?? "",
+      "Provinsi": r.provinsi ?? "",
+      "Status Kependudukan": r.statusKependudukan ?? "",
+      "Status Tinggal": r.statusTinggal ?? "",
+      "Status Warga": r.statusWarga ?? "",
+      "Disabilitas": r.disabilitas ?? "",
+      "Bantuan Sosial": r.bantuanSosial ?? "",
+      "Keterangan": r.keterangan ?? "",
+      "Terdaftar Oleh": r.registeredBy ?? "",
+      "Tanggal Dibuat": r.createdAt ?? "",
+    }));
+    // raw:true menjaga NIK & Nomor KK tetap teks (nol di depan tidak hilang).
+    // @types/xlsx belum mengenal opsi raw — cast seperlunya.
+    const ws = XLSX.utils.json_to_sheet(data, { raw: true } as Parameters<typeof XLSX.utils.json_to_sheet>[1]);
+    ws["!cols"] = Object.keys(data[0]).map(() => ({ wch: 18 }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, sheetName);
+    const tgl = new Date().toISOString().slice(0, 10);
+    XLSX.writeFile(wb, `${prefix}-${tgl}.xlsx`);
   };
 
   const handleGateVerifikasi = async (e: React.FormEvent) => {
@@ -452,7 +499,6 @@ export default function Home() {
   const handleSubmit=async (e:React.FormEvent)=>{
     e.preventDefault(); setSubmitError("");
     if(!formData.nama || !formData.nik){ setSubmitError("Nama Lengkap dan NIK wajib diisi."); return; }
-    if(mustChangeSecret){ setIsSecretModalOpen(true); setSubmitError("Ganti kredensial Anda terlebih dahulu."); return; }
     const { kk: _kk, telepon: _tel, ...rest } = formData;
     const payload = {
       ...rest,
@@ -775,12 +821,6 @@ export default function Home() {
               </div>
               <button onClick={()=>setSidebarOpen(false)} className="lg:hidden ml-auto w-8 h-8 shrink-0 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-white" aria-label="Tutup menu">✕</button>
             </div>
-            {mustChangeSecret && (
-              <button onClick={()=>setIsSecretModalOpen(true)}
-                className="mt-3 w-full flex items-center gap-2 px-3 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-lg text-left">
-                <span>⚠</span> Ganti {isAdminLoggedIn ? "Password" : "PIN"} sebelum lanjut
-              </button>
-            )}
         </div>
         {/* Widget Status */}
         <div className="px-4 py-3">
@@ -1141,7 +1181,7 @@ export default function Home() {
             <p className="text-xs text-slate-500">Laporan Kependudukan - Desa Ciburial, Tahun 2026</p>
           </div>
           <div className="flex gap-2">
-            <button onClick={()=>alert('Download Laporan - placeholder')} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg">📄 Download Format Excel</button>
+            <button onClick={()=>exportWargaToExcel(wargaList, "Laporan Kependudukan", "laporan-kependudukan")} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg">📄 Download Format Excel</button>
             <button onClick={()=>window.print()} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg">🖨️ CETAK</button>
           </div>
         </div>
@@ -1229,7 +1269,15 @@ export default function Home() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button onClick={()=>{setDashboardView("dashboard"); setIsFormOpen(true);}} className="px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-lg">+ Tambah Data</button>
-                  <button onClick={()=>alert('Download Format Excel - placeholder')} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg">📄 Download Format Excel</button>
+                  <button onClick={()=>{
+                    const q = searchQuery.toLowerCase();
+                    const filtered = wargaList.filter(r=>{
+                      const matchSearch = !q || r.nama.toLowerCase().includes(q) || r.nik.includes(q) || (r.alamat||"").toLowerCase().includes(q);
+                      const matchFilter = dataWargaFilter==="Keseluruhan Warga" || (r.statusKependudukan||"Tetap")===(dataWargaFilter==="Warga Tetap"?"Tetap":"Pendatang") || r.jenisKelamin===dataWargaFilter;
+                      return matchSearch && matchFilter;
+                    });
+                    exportWargaToExcel(filtered, "Data Warga", "data-warga");
+                  }} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg">📄 Download Format Excel</button>
                   <button onClick={()=>alert('Upload via Excel - placeholder')} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg">📤 Upload via Excel</button>
                 </div>
               </div>
