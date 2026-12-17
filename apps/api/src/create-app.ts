@@ -1,7 +1,8 @@
 import { NestFactory } from '@nestjs/core';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { ExpressAdapter } from '@nestjs/platform-express';
 import helmet from 'helmet';
-import express from 'express';
+import express, { type Express } from 'express';
 import { AppModule } from './app.module.js';
 import { configureAppSecurity } from './bootstrap.js';
 
@@ -22,18 +23,19 @@ export function resolveAllowedOrigins(): string[] {
 
 /**
  * Inisialisasi aplikasi Nest lengkap dengan middleware keamanan.
- * Dipakai oleh server lokal (main.ts) dan entry serverless Vercel (api/[...all].ts).
+ * Dipakai oleh server lokal (main.ts) dan entry Vercel (index.ts).
+ * Bila `existingServer` diberikan, Nest memakai instance Express itu
+ * (diperlukan agar Vercel bisa mengekspornya sebagai satu Function).
  */
-export async function createApp(): Promise<INestApplication> {
-  const app = await NestFactory.create(AppModule, { bodyParser: false });
+export async function createApp(existingServer?: Express): Promise<INestApplication> {
+  const app = existingServer
+    ? await NestFactory.create(AppModule, new ExpressAdapter(existingServer), { bodyParser: false })
+    : await NestFactory.create(AppModule, { bodyParser: false });
 
-  // Di Vercel, body request sudah diparsing runtime (@vercel/node) sebelum
-  // sampai ke handler; memasang parser lagi akan menimpa body terparsing
-  // dengan objek kosong karena stream sudah habis.
-  if (!process.env.VERCEL) {
-    app.use(express.json({ limit: BODY_LIMIT }));
-    app.use(express.urlencoded({ extended: true, limit: BODY_LIMIT }));
-  }
+  // Body parser dipasang manual supaya limit eksplisit dan request oversized
+  // benar-benar ditolak 413 (bukan sekadar dicatat di log).
+  app.use(express.json({ limit: BODY_LIMIT }));
+  app.use(express.urlencoded({ extended: true, limit: BODY_LIMIT }));
 
   app.use(helmet());
   configureAppSecurity(app);
