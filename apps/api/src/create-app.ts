@@ -37,7 +37,9 @@ export async function createApp(existingServer?: Express): Promise<INestApplicat
   app.use(express.json({ limit: BODY_LIMIT }));
   app.use(express.urlencoded({ extended: true, limit: BODY_LIMIT }));
 
-  app.use(helmet());
+  // Type-check Vercel me-resolve helmet sebagai namespace CJS tanpa call
+  // signature; saat runtime helmet tetap fungsi middleware biasa.
+  app.use((helmet as unknown as () => any)());
   configureAppSecurity(app);
   app.enableCors({
     origin: resolveAllowedOrigins(),
