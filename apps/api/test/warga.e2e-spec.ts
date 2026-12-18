@@ -22,6 +22,11 @@ import { CreateWargaDto } from './../src/warga/dto/create-warga.dto.js';
 const ADMIN_USERNAME = process.env.E2E_ADMIN_USERNAME ?? 'admin';
 const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? 'AdminPass123!secure';
 const ADMIN_ORIGIN = 'http://localhost:3000';
+// .env bisa berisi origin deploy (mis. domain Vercel); test tetap butuh origin
+// lokalnya sendiri agar tidak tergantung isi .env pengembang.
+process.env.CORS_ALLOWED_ORIGINS = [process.env.CORS_ALLOWED_ORIGINS, ADMIN_ORIGIN]
+  .filter(Boolean)
+  .join(',');
 
 describe('WargaController (e2e)', () => {
   let app: INestApplication;

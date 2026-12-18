@@ -1,11 +1,21 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { MailerService } from '@nestjs-modules/mailer';
+import nodemailer, { type Transporter } from 'nodemailer';
 
 @Injectable()
 export class EmailService {
   private readonly logger = new Logger(EmailService.name);
 
-  constructor(private readonly mailerService: MailerService) {}
+  // nodemailer dipakai langsung (bukan lewat @nestjs-modules/mailer) karena
+  // paket itu me-require @nestjs/common yang ESM dan gagal di runtime Vercel.
+  private readonly transporter: Transporter = nodemailer.createTransport({
+    host: process.env.MAIL_HOST || 'smtp.gmail.com',
+    port: parseInt(process.env.MAIL_PORT || '587'),
+    secure: false,
+    auth: {
+      user: process.env.MAIL_USER || '',
+      pass: process.env.MAIL_PASS || '',
+    },
+  });
 
   async sendNewRegistrationNotification(resident: {
     nama: string;
@@ -35,7 +45,8 @@ export class EmailService {
     `;
 
     try {
-      await this.mailerService.sendMail({
+      await this.transporter.sendMail({
+        from: process.env.MAIL_FROM || '"Sistem Pendaftaran" <noreply@example.com>',
         to,
         subject,
         html,
