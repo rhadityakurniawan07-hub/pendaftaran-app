@@ -871,17 +871,25 @@ export default function Home() {
                   <p className="text-xs text-amber-400">{activeOfficer?.name || "Admin"}</p>
                 </div>
               </div>
+              <button onClick={()=>{setIsSecretModalOpen(true); setSidebarOpen(false);}} className="w-full bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold py-2 rounded-lg transition flex items-center justify-center gap-2">
+                <span>🔑</span> Ganti Password
+              </button>
               <button onClick={handleAdminLogout} className="w-full bg-red-600 hover:bg-red-700 text-white text-xs font-semibold py-2 rounded-lg transition flex items-center justify-center gap-2">
                 <span>🚪</span> Logout Super Admin
               </button>
             </div>
           ) : (
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 bg-indigo-600 rounded-full flex items-center justify-center text-white font-bold text-xs">AD</div>
-              <div>
-                <p className="text-sm font-semibold text-white leading-none">Admin Desa Ciburial</p>
-                <p className="text-xs text-slate-400">Petugas • {activeOfficer?.name || "Online"}</p>
+            <div className="space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 bg-indigo-600 rounded-full flex items-center justify-center text-white font-bold text-xs">AD</div>
+                <div>
+                  <p className="text-sm font-semibold text-white leading-none">Admin Desa Ciburial</p>
+                  <p className="text-xs text-slate-400">Petugas • {activeOfficer?.name || "Online"}</p>
+                </div>
               </div>
+              <button onClick={()=>{setIsSecretModalOpen(true); setSidebarOpen(false);}} className="w-full bg-slate-800 border border-slate-600 hover:bg-slate-700 text-slate-200 text-xs font-semibold py-2 rounded-lg transition flex items-center justify-center gap-2">
+                <span>🔑</span> Ganti PIN
+              </button>
             </div>
           )}
         </div>
