@@ -48,10 +48,18 @@ export async function createApp(existingServer?: Express): Promise<INestApplicat
 
   // Rate limit per IP (pengganti @nestjs/throttler yang CJS dan tidak bisa
   // me-require @nestjs/common ESM di runtime Vercel).
+  // Type-check Vercel me-resolve default export CJS menjadi namespace tanpa
+  // call signature; saat runtime tetap fungsi middleware.
+  const rateLimitFn = rateLimit as unknown as (opts: {
+    windowMs: number;
+    limit: number;
+    standardHeaders: boolean;
+    legacyHeaders: boolean;
+  }) => express.RequestHandler;
   const ttlMs = Number(process.env.THROTTLE_TTL_MS ?? 60_000);
   const limit = Number(process.env.THROTTLE_LIMIT ?? 120);
   const limiter = (windowMs: number, max: number) =>
-    rateLimit({ windowMs, limit: max, standardHeaders: true, legacyHeaders: false });
+    rateLimitFn({ windowMs, limit: max, standardHeaders: true, legacyHeaders: false });
   app.use(limiter(ttlMs, limit));
   app.use('/api/admin/login', limiter(60_000, 5));
   app.use('/api/petugas/login', limiter(60_000, 8));
