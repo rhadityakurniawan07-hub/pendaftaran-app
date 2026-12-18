@@ -1,5 +1,4 @@
 import { Controller, Post, Body, HttpCode, HttpStatus, Get, Ip, Headers, Req, Res, UseGuards } from '@nestjs/common';
-import { Throttle } from '@nestjs/throttler';
 import { AdminService } from './admin.service.js';
 import { AdminLoginDto } from './dto/admin-login.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
@@ -15,7 +14,6 @@ export class AdminController {
 
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   async login(
     @Body() dto: AdminLoginDto,
     @Ip() ip: string,

@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
 import express, { type Express } from 'express';
 import { AppModule } from './app.module.js';
 import { configureAppSecurity } from './bootstrap.js';
@@ -32,6 +33,9 @@ export async function createApp(existingServer?: Express): Promise<INestApplicat
     ? await NestFactory.create(AppModule, new ExpressAdapter(existingServer), { bodyParser: false })
     : await NestFactory.create(AppModule, { bodyParser: false });
 
+  // Di belakang proxy (Vercel/Next), ambil IP klien dari hop proxy terdekat.
+  app.getHttpAdapter().getInstance().set('trust proxy', 1);
+
   // Body parser dipasang manual supaya limit eksplisit dan request oversized
   // benar-benar ditolak 413 (bukan sekadar dicatat di log).
   app.use(express.json({ limit: BODY_LIMIT }));
@@ -41,6 +45,19 @@ export async function createApp(existingServer?: Express): Promise<INestApplicat
   // signature; saat runtime helmet tetap fungsi middleware biasa.
   app.use((helmet as unknown as () => any)());
   configureAppSecurity(app);
+
+  // Rate limit per IP (pengganti @nestjs/throttler yang CJS dan tidak bisa
+  // me-require @nestjs/common ESM di runtime Vercel).
+  const ttlMs = Number(process.env.THROTTLE_TTL_MS ?? 60_000);
+  const limit = Number(process.env.THROTTLE_LIMIT ?? 120);
+  const limiter = (windowMs: number, max: number) =>
+    rateLimit({ windowMs, limit: max, standardHeaders: true, legacyHeaders: false });
+  app.use(limiter(ttlMs, limit));
+  app.use('/api/admin/login', limiter(60_000, 5));
+  app.use('/api/petugas/login', limiter(60_000, 8));
+  app.use('/api/petugas/refresh', limiter(60_000, 20));
+  app.use('/api/auth/me', limiter(60_000, 60));
+
   app.enableCors({
     origin: resolveAllowedOrigins(),
     credentials: true,

@@ -12,7 +12,6 @@ import {
   Headers,
   UnauthorizedException,
 } from '@nestjs/common';
-import { Throttle } from '@nestjs/throttler';
 import { PetugasService } from './petugas.service.js';
 import { PetugasLoginDto } from './dto/petugas-login.dto.js';
 import { ChangePetugasPinDto } from './dto/change-pin.dto.js';
@@ -28,7 +27,6 @@ export class PetugasController {
 
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  @Throttle({ default: { limit: 8, ttl: 60_000 } })
   async login(
     @Body() dto: PetugasLoginDto,
     @Ip() ip: string,
@@ -39,7 +37,6 @@ export class PetugasController {
 
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
-  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   async refresh(@Req() req: any, @Ip() ip: string, @Headers('user-agent') userAgent?: string) {
     const refreshToken = req.cookies?.['refresh_token'];
     if (!refreshToken) {

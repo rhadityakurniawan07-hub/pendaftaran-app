@@ -1,5 +1,4 @@
 import { Controller, Get, UseGuards, Req } from '@nestjs/common';
-import { Throttle } from '@nestjs/throttler';
 import { PrismaService } from '../prisma.service.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
 import { RolesGuard } from './roles.guard.js';
@@ -18,7 +17,6 @@ export class AuthController {
    * `mustChangeSecret: true` = akun masih pakai kredensial awal hasil seed.
    */
   @Get('me')
-  @Throttle({ default: { limit: 60, ttl: 60_000 } })
   async me(@Req() req: any) {
     const user = req.user as JwtPayload;
     if (!user) return { authenticated: false };

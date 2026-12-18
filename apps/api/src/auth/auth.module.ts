@@ -1,7 +1,5 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
-import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { AuthJwtService } from './jwt.service.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
@@ -33,17 +31,6 @@ function allowedOrigins(): string[] {
       }),
       inject: [ConfigService],
     }),
-    ThrottlerModule.forRootAsync({
-      imports: [ConfigModule],
-      useFactory: (configService: ConfigService) => [
-        {
-          name: 'default',
-          ttl: Number(configService.get('THROTTLE_TTL_MS') ?? 60_000),
-          limit: Number(configService.get('THROTTLE_LIMIT') ?? 120),
-        },
-      ],
-      inject: [ConfigService],
-    }),
   ],
   controllers: [AuditLogController, AuthController],
   providers: [
@@ -55,7 +42,6 @@ function allowedOrigins(): string[] {
     MustChangeSecretGuard,
     CsrfGuard,
     { provide: CSRF_ALLOWED_ORIGINS, useFactory: allowedOrigins },
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
   ],
   exports: [
     AuthJwtService,
