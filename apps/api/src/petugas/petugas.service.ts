@@ -1,9 +1,11 @@
-import { Injectable, UnauthorizedException, BadRequestException } from '@nestjs/common';
+﻿import { Injectable, UnauthorizedException, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
+import { OAuth2Client } from 'google-auth-library';
 import { PrismaService } from '../prisma.service.js';
 import { AuthJwtService, SessionMeta } from '../auth/jwt.service.js';
 import { AuditLogService } from '../auth/audit-log.service.js';
 import { PetugasLoginDto } from './dto/petugas-login.dto.js';
-import { ChangePetugasPinDto } from './dto/change-pin.dto.js';
+import { ChangePetugasPasswordDto } from './dto/change-password.dto.js';
+import { GoogleLoginDto } from './dto/google-login.dto.js';
 
 const MAX_FAILED_LOGINS = 5;
 
@@ -20,7 +22,7 @@ export class PetugasService {
 
     let actor;
     try {
-      actor = await this.authJwtService.verifyPetugasPin(email, dto.pin);
+      actor = await this.authJwtService.verifyPetugasPassword(email, dto.password);
     } catch (error) {
       // Kalau error-nya sudah "terkunci", jangan diubah jadi "sisa percobaan".
       const isLocked = error instanceof UnauthorizedException && /terkunci/i.test(error.message);
@@ -41,7 +43,7 @@ export class PetugasService {
 
       if (failed < MAX_FAILED_LOGINS) {
         throw new UnauthorizedException(
-          `Email atau PIN salah. Percobaan tersisa sebelum akun dikunci: ${MAX_FAILED_LOGINS - failed}`,
+          `Email atau kata sandi salah. Percobaan tersisa sebelum akun dikunci: ${MAX_FAILED_LOGINS - failed}`,
         );
       }
       throw new UnauthorizedException(
@@ -70,7 +72,78 @@ export class PetugasService {
         nama: actor.nama,
         email: actor.email,
         role: actor.role,
-        mustChangePin: actor.mustChangeSecret,
+        mustChangePassword: actor.mustChangeSecret,
+      },
+      ...tokens,
+    };
+  }
+
+  /**
+   * Login dengan Google (Google Identity Services).
+   * Hanya akun petugas yang email-nya SUDAH terdaftar yang bisa masuk —
+   * login Google tidak membuat akun baru.
+   */
+  async loginWithGoogle(dto: GoogleLoginDto, meta: SessionMeta) {
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    if (!clientId) {
+      throw new ServiceUnavailableException('Login Google belum dikonfigurasi (GOOGLE_CLIENT_ID kosong).');
+    }
+
+    let email: string | undefined;
+    let emailVerified = false;
+    try {
+      const ticket = await new OAuth2Client(clientId).verifyIdToken({
+        idToken: dto.credential,
+        audience: clientId,
+      });
+      const payload = ticket.getPayload();
+      email = payload?.email?.trim().toLowerCase();
+      emailVerified = payload?.email_verified === true;
+    } catch {
+      throw new UnauthorizedException('Token Google tidak valid atau kedaluwarsa.');
+    }
+
+    if (!email || !emailVerified) {
+      throw new UnauthorizedException('Email Google tidak terverifikasi.');
+    }
+
+    const petugas = await this.prisma.petugas.findUnique({ where: { email } });
+    if (!petugas || !petugas.isActive) {
+      throw new UnauthorizedException(
+        'Akun petugas dengan email Google ini belum terdaftar. Hubungi administrator desa.',
+      );
+    }
+
+    await this.authJwtService.resetFailedAttemptsPetugas(petugas.id);
+    const actor = {
+      id: petugas.id,
+      nama: petugas.nama,
+      email: petugas.email,
+      role: petugas.role,
+      actorType: 'petugas' as const,
+      mustChangeSecret: petugas.mustChangePin,
+    };
+    const tokens = await this.authJwtService.issueTokens(actor, meta);
+
+    await this.auditLogService.log({
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'LOGIN_GOOGLE',
+      entity: 'Petugas',
+      entityId: actor.id,
+      detail: `Petugas ${actor.nama} login berhasil via Google`,
+      ipAddress: meta.ipAddress ?? null,
+    });
+
+    return {
+      success: true,
+      message: 'Login berhasil',
+      petugas: {
+        id: actor.id,
+        nama: actor.nama,
+        email: actor.email,
+        role: actor.role,
+        mustChangePassword: actor.mustChangeSecret,
       },
       ...tokens,
     };
@@ -85,7 +158,7 @@ export class PetugasService {
         nama: actor.nama,
         email: actor.email,
         role: actor.role,
-        mustChangePin: actor.mustChangeSecret,
+        mustChangePassword: actor.mustChangeSecret,
       },
       ...tokens,
     };
@@ -107,40 +180,40 @@ export class PetugasService {
   }
 
   /**
-   * Ganti PIN. Setelah berhasil:
-   * - PIN lama tidak berlaku lagi
+   * Ganti kata sandi. Setelah berhasil:
+   * - Kata sandi lama tidak berlaku lagi
    * - SEMUA sesi dicabut (termasuk sesi ini), jadi pemilik akun wajib login ulang
    */
-  async changePin(petugasId: number, dto: ChangePetugasPinDto, meta: SessionMeta) {
-    if (dto.newPin !== dto.newPinConfirm) {
-      throw new BadRequestException('Konfirmasi PIN tidak cocok');
+  async changePassword(petugasId: number, dto: ChangePetugasPasswordDto, meta: SessionMeta) {
+    if (dto.newPassword !== dto.newPasswordConfirm) {
+      throw new BadRequestException('Konfirmasi kata sandi tidak cocok');
     }
-    if (dto.newPin === dto.currentPin) {
-      throw new BadRequestException('PIN baru harus berbeda dari PIN lama');
+    if (dto.newPassword === dto.currentPassword) {
+      throw new BadRequestException('Kata sandi baru harus berbeda dari yang lama');
     }
 
     const petugas = await this.prisma.petugas.findUnique({ where: { id: petugasId } });
     if (!petugas) {
       throw new UnauthorizedException('Petugas tidak ditemukan');
     }
-    if (!this.authJwtService.verifySecret(dto.currentPin, petugas.pinHash)) {
+    if (!this.authJwtService.verifySecret(dto.currentPassword, petugas.pinHash)) {
       await this.auditLogService.log({
         actorEmail: petugas.email,
         actorRole: petugas.role,
-        action: 'CHANGE_PIN_FAILED',
+        action: 'CHANGE_PASSWORD_FAILED',
         entity: 'Petugas',
         entityId: petugas.id,
-        detail: 'Percobaan ganti PIN dengan PIN lama yang salah',
+        detail: 'Percobaan ganti kata sandi dengan sandi lama yang salah',
         ipAddress: meta.ipAddress ?? null,
         outcome: 'FAILURE',
       });
-      throw new UnauthorizedException('PIN lama salah');
+      throw new UnauthorizedException('Kata sandi lama salah');
     }
 
     await this.prisma.petugas.update({
       where: { id: petugasId },
       data: {
-        pinHash: this.authJwtService.hashSecret(dto.newPin),
+        pinHash: this.authJwtService.hashSecret(dto.newPassword),
         mustChangePin: false,
         failedLogins: 0,
         lockedUntil: null,
@@ -152,16 +225,16 @@ export class PetugasService {
     await this.auditLogService.log({
       actorEmail: petugas.email,
       actorRole: petugas.role,
-      action: 'CHANGE_PIN',
+      action: 'CHANGE_PASSWORD',
       entity: 'Petugas',
       entityId: petugas.id,
-      detail: 'PIN berhasil diganti, semua sesi dicabut',
+      detail: 'Kata sandi berhasil diganti, semua sesi dicabut',
       ipAddress: meta.ipAddress ?? null,
     });
 
     return {
       success: true,
-      message: 'PIN berhasil diganti. Silakan login kembali dengan PIN baru.',
+      message: 'Kata sandi berhasil diganti. Silakan login kembali dengan sandi baru.',
       mustRelogin: true,
     };
   }

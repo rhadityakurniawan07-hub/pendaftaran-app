@@ -63,6 +63,7 @@ export async function createApp(existingServer?: Express): Promise<INestApplicat
   app.use(limiter(ttlMs, limit));
   app.use('/api/admin/login', limiter(60_000, 5));
   app.use('/api/petugas/login', limiter(60_000, 8));
+  app.use('/api/petugas/google', limiter(60_000, 8));
   app.use('/api/petugas/refresh', limiter(60_000, 20));
   app.use('/api/auth/me', limiter(60_000, 60));
 

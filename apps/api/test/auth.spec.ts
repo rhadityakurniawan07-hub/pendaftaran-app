@@ -153,7 +153,7 @@ describe('hashToken', () => {
   });
 });
 
-describe('verifyPetugasPin', () => {
+describe('verifyPetugasPassword', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
   });
@@ -172,7 +172,7 @@ describe('verifyPetugasPin', () => {
       lockedUntil: null,
       lastLoginAt: null,
     };
-    const actor = await service.verifyPetugasPin('budi@desa.id', 'RahasiaKuat99');
+    const actor = await service.verifyPetugasPassword('budi@desa.id', 'RahasiaKuat99');
     expect(actor).toMatchObject({ id: 1, email: 'budi@desa.id', actorType: 'petugas' });
     expect(actor.mustChangeSecret).toBe(true);
   });
@@ -184,8 +184,8 @@ describe('verifyPetugasPin', () => {
       role: 'petugas', isActive: true, mustChangePin: false, failedLogins: 0,
       lockedUntil: null, lastLoginAt: null,
     };
-    await expect(service.verifyPetugasPin('budi@desa.id', 'salah')).rejects.toThrow(
-      'Email atau PIN salah',
+    await expect(service.verifyPetugasPassword('budi@desa.id', 'salah')).rejects.toThrow(
+      'Email atau kata sandi salah',
     );
   });
 
@@ -196,7 +196,7 @@ describe('verifyPetugasPin', () => {
       role: 'petugas', isActive: true, mustChangePin: false, failedLogins: 5,
       lockedUntil: new Date(Date.now() + 10 * 60 * 1000), lastLoginAt: null,
     };
-    await expect(service.verifyPetugasPin('budi@desa.id', 'RahasiaKuat99')).rejects.toThrow(
+    await expect(service.verifyPetugasPassword('budi@desa.id', 'RahasiaKuat99')).rejects.toThrow(
       /terkunci/i,
     );
   });
@@ -208,7 +208,7 @@ describe('verifyPetugasPin', () => {
       role: 'petugas', isActive: false, mustChangePin: false, failedLogins: 0,
       lockedUntil: null, lastLoginAt: null,
     };
-    await expect(service.verifyPetugasPin('budi@desa.id', 'RahasiaKuat99')).rejects.toThrow(
+    await expect(service.verifyPetugasPassword('budi@desa.id', 'RahasiaKuat99')).rejects.toThrow(
       /dinonaktifkan/i,
     );
   });
@@ -217,9 +217,9 @@ describe('verifyPetugasPin', () => {
     const { service, state } = await buildService();
     state.petugas = null;
     const unknown = await service
-      .verifyPetugasPin('tidak@ada.id', 'apa saja')
+      .verifyPetugasPassword('tidak@ada.id', 'apa saja')
       .catch((e) => e.message);
-    expect(unknown).toBe('Email atau PIN salah');
+    expect(unknown).toBe('Email atau kata sandi salah');
   });
 });
 

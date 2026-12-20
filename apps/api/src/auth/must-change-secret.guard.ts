@@ -1,4 +1,4 @@
-import {
+﻿import {
   Injectable,
   CanActivate,
   ExecutionContext,
@@ -11,7 +11,7 @@ const SKIP_MUST_CHANGE_KEY = 'skipMustChangeSecret';
 
 /**
  * Bypass untuk endpoint yang tetap harus bisa diakses saat akun wajib mengganti
- * kredensial: ganti PIN/password itu sendiri, /api/auth/me, dan logout.
+ * kredensial: ganti kata sandi itu sendiri, /api/auth/me, dan logout.
  */
 export const SkipMustChangeSecret = () => SetMetadata(SKIP_MUST_CHANGE_KEY, true);
 
@@ -47,7 +47,7 @@ export class MustChangeSecretGuard implements CanActivate {
     if (!WRITE_METHODS.has(request.method)) return true;
 
     throw new ForbiddenException(
-      'Anda harus mengganti kredensial awal sebelum dapat mengubah data. Gunakan menu Ganti PIN/Password.',
+      'Anda harus mengganti kredensial awal sebelum dapat mengubah data. Gunakan menu Ganti Password/Kata Sandi.',
     );
   }
 }

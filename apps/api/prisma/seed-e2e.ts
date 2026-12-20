@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+﻿import { PrismaClient } from '@prisma/client';
 import { randomBytes, scryptSync } from 'node:crypto';
 
 const KEY_LEN = 64;
@@ -21,10 +21,10 @@ function hashSecret(plain: string): string {
  * Jalankan:  npx tsx prisma/seed-e2e.ts
  * Env opsional:
  *   E2E_ADMIN_PASSWORD
- *   E2E_PETUGAS_PIN
+ *   E2E_PETUGAS_PASSWORD
  */
 const adminPassword = process.env.E2E_ADMIN_PASSWORD ?? 'AdminPass123!secure';
-const petugasPin = process.env.E2E_PETUGAS_PIN ?? 'Petugas99';
+const petugasPassword = process.env.E2E_PETUGAS_PASSWORD ?? 'Petugas99';
 
 async function main() {
   await prisma.warga.deleteMany({});
@@ -52,7 +52,7 @@ async function main() {
   await prisma.petugas.upsert({
     where: { email: 'petugas@desa.id' },
     update: {
-      pinHash: hashSecret(petugasPin),
+      pinHash: hashSecret(petugasPassword),
       mustChangePin: false,
       isActive: true,
       failedLogins: 0,
@@ -61,7 +61,7 @@ async function main() {
     create: {
       nama: 'Petugas E2E',
       email: 'petugas@desa.id',
-      pinHash: hashSecret(petugasPin),
+      pinHash: hashSecret(petugasPassword),
       role: 'petugas',
       isActive: true,
       mustChangePin: false,
@@ -70,7 +70,7 @@ async function main() {
 
   console.log('E2E seed OK');
   console.log('  Admin   username=admin  password=' + adminPassword);
-  console.log('  Petugas email=petugas@desa.id  PIN=' + petugasPin);
+  console.log('  Petugas email=petugas@desa.id  Kata sandi=' + petugasPassword);
 }
 
 main().catch((e) => {

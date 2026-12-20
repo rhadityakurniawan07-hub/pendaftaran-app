@@ -110,20 +110,20 @@ export class AuthJwtService {
     return failed;
   }
 
-  /** Verifikasi PIN petugas. Tidak mengubah state lain — pemanggil yang mengatur lockout. */
-  async verifyPetugasPin(email: string, pin: string): Promise<Actor> {
+  /** Verifikasi kata sandi petugas. Tidak mengubah state lain — pemanggil yang mengatur lockout. */
+  async verifyPetugasPassword(email: string, password: string): Promise<Actor> {
     const petugas = await this.prisma.petugas.findUnique({ where: { email } });
     if (!petugas) {
       // Tetap jalankan hashing agar waktu respons tidak membocorkan keberadaan akun
-      verifySecret(pin, hashSecret('dummy-placeholder-value'));
-      throw new UnauthorizedException('Email atau PIN salah');
+      verifySecret(password, hashSecret('dummy-placeholder-value'));
+      throw new UnauthorizedException('Email atau kata sandi salah');
     }
     if (!petugas.isActive) {
       throw new UnauthorizedException('Akun petugas dinonaktifkan. Hubungi administrator.');
     }
     this.assertNotLocked(petugas.lockedUntil, email);
-    if (!verifySecret(pin, petugas.pinHash)) {
-      throw new UnauthorizedException('Email atau PIN salah');
+    if (!verifySecret(password, petugas.pinHash)) {
+      throw new UnauthorizedException('Email atau kata sandi salah');
     }
     return {
       id: petugas.id,

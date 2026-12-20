@@ -5,6 +5,6 @@ export class PetugasLoginDto {
   email: string;
 
   @IsString()
-  @MinLength(4)
-  pin: string;
+  @MinLength(8)
+  password: string;
 }

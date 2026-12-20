@@ -10,8 +10,8 @@ import * as XLSX from "xlsx";
 export default function Home() {
   const [fase, setFase] = useState<1 | 2 | 3>(1);
   const [gateEmail, setGateEmail] = useState("");
-  const [gatePin, setGatePin] = useState("");
-  const [gateShowPin, setGateShowPin] = useState(false);
+  const [gatePassword, setGatePassword] = useState("");
+  const [gateShowPassword, setGateShowPassword] = useState(false);
   const [gateError, setGateError] = useState("");
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
   const [resetEmail, setResetEmail] = useState("");
@@ -140,6 +140,8 @@ export default function Home() {
 
   // Cek sesi cookie saat halaman dimuat (auto-login petugas & admin via JWT httpOnly cookie)
   const sessionCheckedRef = useRef(false);
+  const googleBtnRef = useRef<HTMLDivElement | null>(null);
+  const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ?? "";
   useEffect(() => {
     if (typeof window === "undefined" || sessionCheckedRef.current) return;
     sessionCheckedRef.current = true;
@@ -165,6 +167,76 @@ export default function Home() {
     })();
   }, [fillSlotForUser]);
 
+  // Tombol "Masuk dengan Google" (Google Identity Services) di gerbang petugas.
+  // Hanya dimuat bila NEXT_PUBLIC_GOOGLE_CLIENT_ID diisi.
+  useEffect(() => {
+    if (fase !== 2 || !googleClientId) return;
+    type GsiWindow = Window & {
+      google?: {
+        accounts?: {
+          id?: {
+            initialize: (cfg: { client_id: string; callback: (resp: { credential?: string }) => void }) => void;
+            renderButton: (el: HTMLElement, opts: Record<string, unknown>) => void;
+          };
+        };
+      };
+    };
+    const w = window as GsiWindow; // SDK Google dimuat dari CDN, tanpa tipe lokal
+    const init = () => {
+      if (!w.google?.accounts?.id || !googleBtnRef.current) return;
+      w.google.accounts.id.initialize({
+        client_id: googleClientId,
+        callback: async (resp: { credential?: string }) => {
+          if (!resp?.credential) return;
+          setGateError("");
+          try {
+            const res = await fetch("/api/petugas/google", {
+              method: "POST",
+              credentials: "include",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ credential: resp.credential }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              throw new Error(Array.isArray(data.message) ? data.message.join(", ") : data.message || "Login Google gagal.");
+            }
+            if (!data.success || !data.petugas) throw new Error("Respons server tidak valid");
+            setSlots(prev => fillSlotForUser(prev, { name: data.petugas.nama, email: data.petugas.email, role: "petugas" }));
+            setCurrentUserEmail(data.petugas.email);
+            setFase(3);
+            setIsFormOpen(true);
+          } catch (err) {
+            setGateError(err instanceof Error ? err.message : "Login Google gagal");
+          }
+        },
+      });
+      w.google.accounts.id.renderButton(googleBtnRef.current, {
+        theme: "outline",
+        size: "large",
+        text: "signin_with",
+        width: 320,
+      });
+    };
+    if (w.google?.accounts?.id) {
+      init();
+      return;
+    }
+    const scriptId = "gsi-client-script";
+    const existing = document.getElementById(scriptId) as HTMLScriptElement | null;
+    if (existing) {
+      existing.addEventListener("load", init);
+      return () => existing.removeEventListener("load", init);
+    }
+    const s = document.createElement("script");
+    s.id = scriptId;
+    s.src = "https://accounts.google.com/gsi/client";
+    s.async = true;
+    s.defer = true;
+    s.addEventListener("load", init);
+    document.head.appendChild(s);
+    return () => s.removeEventListener("load", init);
+  }, [fase, googleClientId, fillSlotForUser]);
+
   useEffect(()=>{
     if(fase===3 && activeCount===0 && !isAdminLoggedIn){
       setFase(2);
@@ -176,7 +248,7 @@ export default function Home() {
   const isValidEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
   // 403 dipakai untuk dua sebab: token CSRF bermasalah DAN kredensial awal belum
-  // diganti. Jangan sampai error CSRF salah dianggap sebagai "wajib ganti PIN".
+    // diganti. Jangan sampai error CSRF salah dianggap sebagai "wajib ganti kata sandi".
   const isMustChangeMessage = (message: unknown): boolean => {
     const text = Array.isArray(message) ? message.join(" ") : String(message ?? "");
     return /kredensial awal|ganti kredensial/i.test(text);
@@ -232,9 +304,9 @@ export default function Home() {
     e.preventDefault();
     setGateError("");
     const inputEmail = gateEmail.trim().toLowerCase();
-    const inputPin = gatePin.trim();
-    if(!inputEmail || !inputPin){
-      setGateError("Email dan PIN wajib diisi.");
+    const inputPassword = gatePassword.trim();
+    if(!inputEmail || !inputPassword){
+      setGateError("Email dan kata sandi wajib diisi.");
       return;
     }
     if(!isValidEmail(inputEmail)){
@@ -254,11 +326,11 @@ export default function Home() {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: inputEmail, pin: inputPin }),
+        body: JSON.stringify({ email: inputEmail, password: inputPassword }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(Array.isArray(data.message) ? data.message.join(", ") : data.message || "Email atau PIN salah.");
+        throw new Error(Array.isArray(data.message) ? data.message.join(", ") : data.message || "Email atau kata sandi salah.");
       }
       if (!data.success || !data.petugas) {
         throw new Error("Respons server tidak valid");
@@ -266,7 +338,7 @@ export default function Home() {
 
       setSlots(prev=> fillSlotForUser(prev, { name: data.petugas.nama, email: data.petugas.email, role: "petugas" }));
       setCurrentUserEmail(data.petugas.email);
-      setGatePin("");
+      setGatePassword("");
       setFase(3);
       setIsFormOpen(true);
     } catch (err) {
@@ -296,7 +368,7 @@ export default function Home() {
     });
     setCurrentUserEmail("");
     setGateEmail("");
-    setGatePin("");
+    setGatePassword("");
     setGateError("");
     setDashboardView("dashboard");
     setFase(1);
@@ -406,10 +478,10 @@ export default function Home() {
     setSecretLoading(true);
     try {
       const isAdmin = isAdminLoggedIn;
-      const url = isAdmin ? "/api/admin/change-password" : "/api/petugas/change-pin";
+      const url = isAdmin ? "/api/admin/change-password" : "/api/petugas/change-password";
       const payload = isAdmin
         ? { currentPassword: secretForm.current, newPassword: secretForm.next, newPasswordConfirm: secretForm.confirm }
-        : { currentPin: secretForm.current, newPin: secretForm.next, newPinConfirm: secretForm.confirm };
+        : { currentPassword: secretForm.current, newPassword: secretForm.next, newPasswordConfirm: secretForm.confirm };
 
       const res = await apiMutate(url, {
         body: JSON.stringify(payload),
@@ -438,7 +510,7 @@ export default function Home() {
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
       <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full relative z-10 overflow-hidden">
         <div className="px-6 py-5 border-b bg-amber-50">
-          <h3 className="text-lg font-bold text-slate-900">Ganti {isAdminLoggedIn ? "Password" : "PIN"} Anda</h3>
+          <h3 className="text-lg font-bold text-slate-900">Ganti {isAdminLoggedIn ? "Password" : "Kata Sandi"} Anda</h3>
           <p className="text-sm text-slate-600 mt-1">
             Demi keamanan, akun hasil pengaturan awal wajib mengganti kredensialnya sebelum dapat menambah atau mengubah data warga.
           </p>
@@ -449,7 +521,7 @@ export default function Home() {
           )}
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1.5">
-              {isAdminLoggedIn ? "Password Lama" : "PIN Lama"}
+              {isAdminLoggedIn ? "Password Lama" : "Kata Sandi Lama"}
             </label>
             <input type="password" autoComplete="current-password" value={secretForm.current}
               onChange={e => setSecretForm(p => ({...p, current: e.target.value}))}
@@ -457,7 +529,7 @@ export default function Home() {
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1.5">
-              {isAdminLoggedIn ? "Password Baru" : "PIN Baru"}
+              {isAdminLoggedIn ? "Password Baru" : "Kata Sandi Baru"}
             </label>
             <input type="password" autoComplete="new-password" value={secretForm.next}
               onChange={e => setSecretForm(p => ({...p, next: e.target.value}))}
@@ -465,7 +537,7 @@ export default function Home() {
               className="w-full px-4 py-3 bg-white text-slate-900 border border-slate-300 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none text-sm" />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">Ulangi {isAdminLoggedIn ? "Password Baru" : "PIN Baru"}</label>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Ulangi {isAdminLoggedIn ? "Password Baru" : "Kata Sandi Baru"}</label>
             <input type="password" autoComplete="new-password" value={secretForm.confirm}
               onChange={e => setSecretForm(p => ({...p, confirm: e.target.value}))}
               className="w-full px-4 py-3 bg-white text-slate-900 border border-slate-300 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none text-sm" />
@@ -479,8 +551,14 @@ export default function Home() {
             className="w-full px-6 py-3 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-semibold rounded-xl text-sm transition">
             {secretLoading ? "Menyimpan..." : "Simpan Kredensial Baru"}
           </button>
-        </form>
-      </div>
+                    </form>
+                    {googleClientId && (
+                      <div className="mt-4 flex flex-col items-center gap-2">
+                        <span className="text-[11px] text-slate-400 font-medium">atau</span>
+                        <div ref={googleBtnRef} />
+                      </div>
+                    )}
+                  </div>
     </div>
   );
 
@@ -758,15 +836,15 @@ export default function Home() {
                       </div>
                       <div>
                         <div className="flex items-center justify-between mb-1.5">
-                          <label className="block text-sm font-medium text-slate-700">Kata Sandi / PIN Petugas <span className="text-red-500">*</span></label>
+                          <label className="block text-sm font-medium text-slate-700">Kata Sandi Petugas <span className="text-red-500">*</span></label>
                           <button type="button" onClick={()=>{ setResetError("Fitur reset kata sandi akan datang. Hubungi administrator desa untuk bantuan."); setIsResetModalOpen(true); }} className="text-xs text-blue-600 hover:underline cursor-pointer font-medium">Lupa Kata Sandi?</button>
                         </div>
                         <div className="relative">
                           <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15a3 3 0 100-6 3 3 0 000 6z"/><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5a2 2 0 00-2 2v6a2 2 0 002 2h14a2 2 0 002-2v-6a2 2 0 002-2z"/></svg>
                           </span>
-                          <input type={gateShowPin?"text":"password"} value={gatePin} onChange={e=>setGatePin(e.target.value)} placeholder="••••••••" className={`w-full pl-10 pr-11 py-3 border rounded-xl focus:ring-2 outline-none text-sm text-slate-900 placeholder:text-slate-400 bg-white ${gateError ? "border-red-500 focus:ring-red-500 focus:border-red-500" : "border-slate-300 focus:ring-[#2563eb] focus:border-[#2563eb]"}`} />
-                          <button type="button" onClick={()=>setGateShowPin(!gateShowPin)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-sm">{gateShowPin?"🙈":"👁"}</button>
+                          <input type={gateShowPassword?"text":"password"} value={gatePassword} onChange={e=>setGatePassword(e.target.value)} placeholder="••••••••" className={`w-full pl-10 pr-11 py-3 border rounded-xl focus:ring-2 outline-none text-sm text-slate-900 placeholder:text-slate-400 bg-white ${gateError ? "border-red-500 focus:ring-red-500 focus:border-red-500" : "border-slate-300 focus:ring-[#2563eb] focus:border-[#2563eb]"}`} />
+                          <button type="button" onClick={()=>setGateShowPassword(!gateShowPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-sm">{gateShowPassword?"🙈":"👁"}</button>
                         </div>
                       </div>
                       <div className="bg-blue-50/70 border border-blue-200 rounded-xl px-4 py-3 flex gap-3">
@@ -888,7 +966,7 @@ export default function Home() {
                 </div>
               </div>
               <button onClick={()=>{setIsSecretModalOpen(true); setSidebarOpen(false);}} className="w-full bg-slate-800 border border-slate-600 hover:bg-slate-700 text-slate-200 text-xs font-semibold py-2 rounded-lg transition flex items-center justify-center gap-2">
-                <span>🔑</span> Ganti PIN
+                <span>🔑</span> Ganti Kata Sandi
               </button>
             </div>
           )}
@@ -984,7 +1062,7 @@ export default function Home() {
           </div>
           <div className="p-6 space-y-4 bg-white">
             {resetSent ? (
-              <div className="bg-amber-50 border border-amber-200 text-amber-800 p-4 rounded-xl text-sm">Fitur reset kata sandi sedang dalam pengembangan. Untuk sementara, silakan hubungi administrator desa untuk mengatur ulang kata sandi/PIN Anda.</div>
+              <div className="bg-amber-50 border border-amber-200 text-amber-800 p-4 rounded-xl text-sm">Fitur reset kata sandi sedang dalam pengembangan. Untuk sementara, silakan hubungi administrator desa untuk mengatur ulang kata sandi Anda.</div>
             ) : (
               <>
                 <div>

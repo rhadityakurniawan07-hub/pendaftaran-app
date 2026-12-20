@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+﻿import { PrismaClient } from '@prisma/client';
 import { randomBytes, scryptSync } from 'node:crypto';
 
 const KEY_LEN = 64;
@@ -7,10 +7,6 @@ function hashSecret(plain: string): string {
   const salt = randomBytes(16).toString('hex');
   const derived = scryptSync(plain, salt, KEY_LEN).toString('hex');
   return `${salt}:${derived}`;
-}
-
-function randomPin(): string {
-  return String(randomBytes(4).readUInt32BE(0) % 1_000_000).padStart(6, '0');
 }
 
 function randomPassword(): string {
@@ -25,7 +21,7 @@ async function main() {
   const petugasNama = process.env.SEED_PETUGAS_NAMA ?? 'Petugas Desa';
 
   const adminPassword = process.env.SEED_ADMIN_PASSWORD ?? randomPassword();
-  const petugasPin = process.env.SEED_PETUGAS_PIN ?? randomPin();
+  const petugasPassword = process.env.SEED_PETUGAS_PASSWORD ?? randomPassword();
 
   // `--force` me-rotasi kredensial yang sudah ada. Tanpa flag itu, seed tidak
   // boleh diam-diam mencetak password yang tidak berlaku.
@@ -61,7 +57,7 @@ async function main() {
     where: { email: petugasEmail },
     update: rotatePetugas
       ? {
-          pinHash: hashSecret(petugasPin),
+          pinHash: hashSecret(petugasPassword),
           mustChangePin: true,
           failedLogins: 0,
           lockedUntil: null,
@@ -70,7 +66,7 @@ async function main() {
     create: {
       nama: petugasNama,
       email: petugasEmail,
-      pinHash: hashSecret(petugasPin),
+      pinHash: hashSecret(petugasPassword),
       role: 'petugas',
       isActive: true,
       mustChangePin: true,
@@ -81,7 +77,7 @@ async function main() {
     await prisma.session.updateMany({ data: { revokedAt: new Date() } });
   }
 
-  const generated = !process.env.SEED_ADMIN_PASSWORD || !process.env.SEED_PETUGAS_PIN;
+  const generated = !process.env.SEED_ADMIN_PASSWORD || !process.env.SEED_PETUGAS_PASSWORD;
 
   const created = !existingAdmin && !existingPetugas;
 
@@ -93,7 +89,7 @@ async function main() {
     console.log(`Admin  : username=${admin.username} email=${admin.email}`);
     console.log(`         password = ${adminPassword}`);
     console.log(`Petugas: email=${petugas.email}`);
-    console.log(`         PIN      = ${petugasPin}`);
+    console.log(`         Kata sandi = ${petugasPassword}`);
     if (generated) {
       console.log('-'.repeat(64));
       console.log('Kredensial di atas dibuat ACAK. Simpan sekarang, tidak bisa diambil lagi.');
@@ -101,7 +97,7 @@ async function main() {
   } else if (rotateAdmin || rotatePetugas) {
     console.log('MODE ROTASI (--force): kredensial yang sudah ada DITIMPA.');
     if (rotateAdmin) console.log(`  Admin   password baru = ${adminPassword}`);
-    if (rotatePetugas) console.log(`  Petugas PIN baru      = ${petugasPin}`);
+    if (rotatePetugas) console.log(`  Petugas kata sandi baru      = ${petugasPassword}`);
     console.log('Semua sesi lama dicabut. Simpan kredensial di atas sekarang.');
   } else {
     console.log('Akun sudah ada — tidak ada yang diubah.');

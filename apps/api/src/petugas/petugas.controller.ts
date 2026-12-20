@@ -14,7 +14,8 @@ import {
 } from '@nestjs/common';
 import { PetugasService } from './petugas.service.js';
 import { PetugasLoginDto } from './dto/petugas-login.dto.js';
-import { ChangePetugasPinDto } from './dto/change-pin.dto.js';
+import { GoogleLoginDto } from './dto/google-login.dto.js';
+import { ChangePetugasPasswordDto } from './dto/change-password.dto.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { RolesGuard } from '../auth/roles.guard.js';
@@ -35,6 +36,16 @@ export class PetugasController {
     return this.petugasService.login(dto, { ipAddress: ip, userAgent });
   }
 
+  @Post('google')
+  @HttpCode(HttpStatus.OK)
+  async googleLogin(
+    @Body() dto: GoogleLoginDto,
+    @Ip() ip: string,
+    @Headers('user-agent') userAgent?: string,
+  ) {
+    return this.petugasService.loginWithGoogle(dto, { ipAddress: ip, userAgent });
+  }
+
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   async refresh(@Req() req: any, @Ip() ip: string, @Headers('user-agent') userAgent?: string) {
@@ -45,12 +56,12 @@ export class PetugasController {
     return this.petugasService.refresh(refreshToken, { ipAddress: ip, userAgent });
   }
 
-  @Post('change-pin')
+  @Post('change-password')
   @HttpCode(HttpStatus.OK)
   @UseGuards(JwtAuthGuard, RolesGuard, CsrfGuard)
   @Roles('petugas', 'super_admin')
-  async changePin(@Body() dto: ChangePetugasPinDto, @Req() req: any, @Ip() ip: string) {
-    return this.petugasService.changePin(req.user.sub, dto, {
+  async changePassword(@Body() dto: ChangePetugasPasswordDto, @Req() req: any, @Ip() ip: string) {
+    return this.petugasService.changePassword(req.user.sub, dto, {
       ipAddress: ip,
       actorEmail: req.user?.email,
       actorRole: req.user?.role,
