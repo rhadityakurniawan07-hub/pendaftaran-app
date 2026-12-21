@@ -13,6 +13,7 @@ type ServerSession = {
   nama: string;
   email: string;
   role: string;
+  actorType: string;
   loginAt: string;
   lastUsedAt: string;
 };
@@ -156,10 +157,12 @@ export default function Home() {
   const activeOfficer = slots.find(s=>s.active);
 
   // Isi slot secara idempoten: user yang sama (email) selalu memakai slotnya sendiri.
+  // Slot #1 khusus Admin; Slot #2-#3 untuk Petugas.
   const fillSlotForUser = useCallback((prev: typeof slots, u: {name:string; email:string; role:"admin"|"petugas"; userId?:number}) => {
     const key = u.email.trim().toLowerCase();
     if (prev.some(s=>s.active && s.email.trim().toLowerCase()===key)) return prev;
-    const empty = prev.find(s=>!s.active);
+    const candidates = u.role === "admin" ? prev.filter(s=>s.id===1) : prev.filter(s=>s.id!==1);
+    const empty = candidates.find(s=>!s.active);
     if (!empty) return prev;
     return prev.map(s=> s.id===empty.id ? {...s, name:u.name, email:u.email, ip:"sesi-cookie", active:true, role:u.role, userId:u.userId, loginAt:new Date().toISOString()} : s);
   }, []);
@@ -375,8 +378,10 @@ export default function Home() {
     }
     // Slot penuh hanya menolak user BARU; user yang sudah punya slot memakainya lagi.
     const hasOwnSlot = slots.some(s=>s.active && s.email.trim().toLowerCase()===inputEmail);
-    if(!hasOwnSlot && !slots.some(s=>!s.active)){
-      setGateError(`Maksimal 3 petugas aktif bersamaan (${activeCount}/3). Tunggu slot kosong.`);
+    // Slot #1 khusus Admin, jadi petugas hanya boleh menempati Slot #2 dan #3.
+    if(!hasOwnSlot && !slots.some(s=>s.id!==1 && !s.active)){
+      const petugasActive = slots.filter(s=>s.id!==1 && s.active).length;
+      setGateError(`Slot login petugas penuh (${petugasActive}/2). Tunggu petugas lain logout.`);
       return;
     }
 
@@ -440,17 +445,26 @@ export default function Home() {
     await apiMutate("/api/petugas/logout").catch(() => {});
   };
   // Logout dari daftar slot modal: bila data berasal dari server, cabut sesi spesifik itu.
-  const handleSlotLogout = async (slotId: number, sessionId?: string) => {
-    if (sessionId) {
-      await apiMutate(`/api/admin/sessions/${sessionId}`, { method: "DELETE" }).catch(() => {});
-      await refreshServerSessions();
+  const handleSlotLogout = async (slotId: number, sessionId?: string, email?: string) => {
+    if (!sessionId) {
+      await handleLogout(slotId);
       return;
     }
-    await handleLogout(slotId);
+    await apiMutate(`/api/admin/sessions/${sessionId}`, { method: "DELETE" }).catch(() => {});
+    const isSelf = !!email && !!currentUserEmail && email.trim().toLowerCase() === currentUserEmail.trim().toLowerCase();
+    if (email) setSlots(prev => releaseSlotByEmail(prev, email));
+    // Bila sesi Admin sendiri yang dicabut dari Slot #1, kembali ke halaman awal.
+    if (isSelf && slotId === 1) {
+      setIsAdminLoggedIn(false);
+      setCurrentUserEmail("");
+      setFase(1);
+    }
+    await refreshServerSessions();
   };
   const getSlotLabel = (slot: typeof slots[number])=>{
     if(slot.active && slot.name) return slot.name;
-    return "Kosong (Menunggu Petugas Login)";
+    // Slot #1 dikhususkan untuk Admin.
+    return slot.id === 1 ? "Kosong (Khusus Admin)" : "Kosong (Menunggu Petugas Login)";
   };
 
   // Format waktu login untuk kartu slot: dd/MM/yyyy HH.mm
@@ -928,7 +942,7 @@ export default function Home() {
                       <div className="bg-blue-50/70 border border-blue-200 rounded-xl px-4 py-3 flex gap-3">
                         <span className="text-blue-600 mt-0.5">🛡</span>
                         <p className="text-xs sm:text-sm text-blue-800 leading-relaxed">
-                          Akses terbatas: Formulir pendaftaran warga hanya dapat dibuka dan diproses oleh petugas/operator kependudukan yang sah. Maksimal 3 petugas aktif bersamaan.
+                          Akses terbatas: Formulir pendaftaran warga hanya dapat dibuka dan diproses oleh petugas/operator kependudukan yang sah. Maksimal 2 petugas aktif bersamaan (Slot #2-#3).
                         </p>
                       </div>
                       <div className="flex flex-col sm:flex-row gap-3 pt-2">
@@ -960,6 +974,9 @@ export default function Home() {
   }
   // FASE 3 — DASHBOARD WITH DARK SIDEBAR (Gambar 1)
   function Sidebar(){
+    // Identitas sesuai role: Slot #1 = Admin, Slot #2-#3 = Petugas.
+    const adminSlot = slots.find(s=>s.id===1 && s.active);
+    const petugasSlot = slots.find(s=>s.id!==1 && s.active);
     return (
       <aside className={`fixed inset-y-0 left-0 z-40 w-72 max-w-[80vw] lg:w-[280px] lg:max-w-none lg:sticky lg:top-0 h-screen bg-slate-900 text-white flex flex-col shrink-0 overflow-hidden transition-transform duration-300 lg:translate-x-0 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}`}>
         <div className="px-6 py-5 border-b border-slate-800">
@@ -1024,7 +1041,7 @@ export default function Home() {
                 <div className="w-9 h-9 bg-gradient-to-br from-amber-500 to-red-600 rounded-full flex items-center justify-center text-white font-bold text-xs">SA</div>
                 <div>
                   <p className="text-sm font-bold text-amber-200 leading-none">Super Administrator</p>
-                  <p className="text-xs text-amber-400">{activeOfficer?.name || "Admin"}</p>
+                  <p className="text-xs text-amber-400">{adminSlot?.name || "Admin"}</p>
                 </div>
               </div>
               <button onClick={()=>{setIsSecretModalOpen(true); setSidebarOpen(false);}} className="w-full bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold py-2 rounded-lg transition flex items-center justify-center gap-2">
@@ -1037,10 +1054,10 @@ export default function Home() {
           ) : (
             <div className="space-y-3">
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 bg-indigo-600 rounded-full flex items-center justify-center text-white font-bold text-xs">AD</div>
+                <div className="w-9 h-9 bg-indigo-600 rounded-full flex items-center justify-center text-white font-bold text-xs">PT</div>
                 <div>
-                  <p className="text-sm font-semibold text-white leading-none">Admin Desa Ciburial</p>
-                  <p className="text-xs text-slate-400">Petugas • {activeOfficer?.name || "Online"}</p>
+                  <p className="text-sm font-semibold text-white leading-none">{petugasSlot?.name || "Operator Kependudukan"}</p>
+                  <p className="text-xs text-slate-400">Petugas • {petugasSlot?.email || "Online"}</p>
                 </div>
               </div>
               <button onClick={()=>{setIsSecretModalOpen(true); setSidebarOpen(false);}} className="w-full bg-slate-800 border border-slate-600 hover:bg-slate-700 text-slate-200 text-xs font-semibold py-2 rounded-lg transition flex items-center justify-center gap-2">
@@ -1057,18 +1074,23 @@ export default function Home() {
     // Data slot di modal: sesi aktif dari server bila tersedia; fallback ke state lokal.
     const serverSlots = (() => {
       if (serverSessions === null) return slots.map(s => ({...s, sessionId: undefined as string | undefined}));
-      const unique = new Map<number, ServerSession>();
-      for (const s of serverSessions) unique.set(s.userId, s);
-      const arr = Array.from(unique.values()).slice(0, 3);
-      return Array.from({ length: 3 }, (_, i) => {
-        const p = arr[i];
-        if (!p) return { id: i + 1, name: "", email: "", ip: "", active: false, role: "petugas" as const, userId: undefined, loginAt: "", sessionId: undefined as string | undefined };
-        return {
-          id: i + 1, name: p.nama, email: p.email, ip: "", active: true,
-          role: (p.role === "super_admin" ? "admin" : "petugas") as "admin" | "petugas",
-          userId: p.userId, loginAt: p.loginAt, sessionId: p.sessionId as string | undefined,
-        };
-      });
+      // Slot #1 = Admin (sesi admin terakhir), Slot #2-#3 = Petugas.
+      const adminSession = serverSessions
+        .filter(s => s.actorType === "admin")
+        .sort((a,b)=>b.loginAt.localeCompare(a.loginAt))[0];
+      const uniquePetugas = new Map<number, ServerSession>();
+      for (const s of serverSessions.filter(s => s.actorType !== "admin")) uniquePetugas.set(s.userId, s);
+      const petugasArr = Array.from(uniquePetugas.values()).slice(0, 2);
+      const makeSlot = (id: number, p: ServerSession | undefined, isAdminSlot: boolean) => p ? {
+        id, name: p.nama, email: p.email, ip: "", active: true,
+        role: (isAdminSlot ? "admin" : "petugas") as "admin" | "petugas",
+        userId: p.userId, loginAt: p.loginAt, sessionId: p.sessionId as string | undefined,
+      } : {
+        id, name: "", email: "", ip: "", active: false,
+        role: (isAdminSlot ? "admin" : "petugas") as "admin" | "petugas",
+        userId: undefined, loginAt: "", sessionId: undefined as string | undefined,
+      };
+      return [makeSlot(1, adminSession, true), makeSlot(2, petugasArr[0], false), makeSlot(3, petugasArr[1], false)];
     })();
     const shownActive = serverSlots.filter(s => s.active).length;
     return (
@@ -1082,7 +1104,7 @@ export default function Home() {
               <h3 className="text-lg font-bold text-white">Manajemen Login Petugas</h3>
               <span className="bg-white/20 border border-white/30 text-white text-[11px] font-semibold px-2.5 py-1 rounded-full">Otorisasi Admin Desa</span>
             </div>
-            <p className="text-sm text-indigo-100 mt-1">Pemantauan sesi petugas • Maksimal 3 petugas bersamaan</p>
+            <p className="text-sm text-indigo-100 mt-1">Pemantauan sesi • Maksimal 3 sesi (1 Admin + 2 Petugas)</p>
           </div>
           <div className="p-6 space-y-5 bg-white overflow-y-auto">
             {/* Ringkasan Kuota - Read Only */}
@@ -1127,7 +1149,7 @@ export default function Home() {
                       {s.active ? (
                         <>
                           <span className="bg-emerald-100 text-emerald-700 text-[11px] font-bold px-2.5 py-1 rounded-full border border-emerald-200">Aktif</span>
-                          <button onClick={()=>handleSlotLogout(s.id, s.sessionId)} className="px-3 py-1.5 border border-rose-200 text-rose-600 hover:bg-rose-50 rounded-lg text-xs font-medium bg-white">Logout</button>
+                          <button onClick={()=>handleSlotLogout(s.id, s.sessionId, s.email)} className="px-3 py-1.5 border border-rose-200 text-rose-600 hover:bg-rose-50 rounded-lg text-xs font-medium bg-white">Logout</button>
                         </>
                       ) : (
                         <span className="bg-slate-100 text-slate-600 text-[11px] font-semibold px-2.5 py-1 rounded-full border border-slate-200">Slot Kosong</span>

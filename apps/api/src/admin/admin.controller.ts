@@ -58,14 +58,14 @@ export class AdminController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('super_admin')
   async sessions() {
-    return this.adminService.listActivePetugasSessions();
+    return this.adminService.listActiveSessions();
   }
 
   @Delete('sessions/:id')
   @UseGuards(JwtAuthGuard, RolesGuard, CsrfGuard)
   @Roles('super_admin')
   async revokeSession(@Param('id') id: string, @Req() req: any, @Ip() ip: string) {
-    return this.adminService.revokePetugasSession(id, {
+    return this.adminService.revokeSession(id, {
       ipAddress: ip,
       actorEmail: req.user?.email,
       actorRole: req.user?.role,

@@ -8,7 +8,8 @@ import { ChangePetugasPasswordDto } from './dto/change-password.dto.js';
 import { GoogleLoginDto } from './dto/google-login.dto.js';
 
 const MAX_FAILED_LOGINS = 5;
-const MAX_PETUGAS_SLOTS = 3;
+// Slot #1 khusus Admin, jadi maksimal 2 petugas bersamaan (Slot #2 & #3).
+const MAX_PETUGAS_SLOTS = 2;
 
 @Injectable()
 export class PetugasService {
@@ -19,8 +20,8 @@ export class PetugasService {
   ) {}
 
   /**
-   * Maksimal 3 petugas berbeda aktif bersamaan. Petugas yang sudah punya sesi
-   * aktif boleh login lagi (reuse slot), bukan menambah slot baru.
+   * Maksimal 2 petugas berbeda aktif bersamaan (Slot #2 & #3; Slot #1 untuk Admin).
+   * Petugas yang sudah punya sesi aktif boleh login lagi (reuse slot).
    */
   private async assertSlotAvailable(petugasId: number): Promise<void> {
     const now = new Date();
@@ -34,7 +35,7 @@ export class PetugasService {
     });
     if (distinct.length >= MAX_PETUGAS_SLOTS) {
       throw new HttpException(
-        'Slot login petugas penuh (maksimal 3 petugas aktif). Tunggu petugas lain logout.',
+        'Slot login petugas penuh (maksimal 2 petugas aktif). Tunggu petugas lain logout.',
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
