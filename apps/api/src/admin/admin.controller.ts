@@ -1,4 +1,4 @@
-import { Controller, Post, Body, HttpCode, HttpStatus, Get, Ip, Headers, Req, Res, UseGuards } from '@nestjs/common';
+import { Controller, Post, Body, HttpCode, HttpStatus, Get, Delete, Param, Ip, Headers, Req, Res, UseGuards } from '@nestjs/common';
 import { AdminService } from './admin.service.js';
 import { AdminLoginDto } from './dto/admin-login.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
@@ -52,6 +52,25 @@ export class AdminController {
     });
     clearAuthCookies(res);
     return result;
+  }
+
+  @Get('sessions')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('super_admin')
+  async sessions() {
+    return this.adminService.listActivePetugasSessions();
+  }
+
+  @Delete('sessions/:id')
+  @UseGuards(JwtAuthGuard, RolesGuard, CsrfGuard)
+  @Roles('super_admin')
+  async revokeSession(@Param('id') id: string, @Req() req: any, @Ip() ip: string) {
+    return this.adminService.revokePetugasSession(id, {
+      ipAddress: ip,
+      actorEmail: req.user?.email,
+      actorRole: req.user?.role,
+      actorId: req.user?.sub,
+    });
   }
 
   @Get('health')

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState, useEffect, useCallback, useRef } from "react";
 import {
   BarChart, Bar, PieChart, Pie, Cell,
@@ -6,6 +6,16 @@ import {
 } from "recharts";
 import { apiMutate } from "@/lib/api";
 import * as XLSX from "xlsx";
+
+type ServerSession = {
+  sessionId: string;
+  userId: number;
+  nama: string;
+  email: string;
+  role: string;
+  loginAt: string;
+  lastUsedAt: string;
+};
 
 export default function Home() {
   const [fase, setFase] = useState<1 | 2 | 3>(1);
@@ -108,7 +118,39 @@ export default function Home() {
     } catch {}
     return Array.from({length:3},(_,i)=>({id:i+1,name:"",email:"",ip:"",active:false,role:"petugas" as const}));
   });
-  useEffect(()=>{ if(typeof window!=="undefined") localStorage.setItem("officerSlots", JSON.stringify(slots)); },[slots]);
+  // Sinkron slot antar-tab di browser yang sama (BroadcastChannel + storage event).
+  const syncingSlotsRef = useRef(false);
+  const bcRef = useRef<BroadcastChannel | null>(null);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== "officerSlots" || !e.newValue) return;
+      try { syncingSlotsRef.current = true; setSlots(JSON.parse(e.newValue)); } catch {}
+    };
+    window.addEventListener("storage", onStorage);
+    let bc: BroadcastChannel | null = null;
+    if ("BroadcastChannel" in window) {
+      bc = new BroadcastChannel("officerSlots");
+      bcRef.current = bc;
+      bc.onmessage = (ev) => {
+        if (!Array.isArray(ev.data)) return;
+        syncingSlotsRef.current = true;
+        setSlots(ev.data);
+      };
+    }
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      bc?.close();
+      bcRef.current = null;
+    };
+  }, []);
+  useEffect(()=>{
+    if(typeof window==="undefined") return;
+    // Jangan siarkan ulang data yang baru diterima dari tab lain (cegah loop).
+    if (syncingSlotsRef.current) { syncingSlotsRef.current = false; return; }
+    localStorage.setItem("officerSlots", JSON.stringify(slots));
+    bcRef.current?.postMessage(slots);
+  },[slots]);
 
   const activeCount = slots.filter(s=>s.active).length;
   const activeOfficer = slots.find(s=>s.active);
@@ -137,6 +179,24 @@ export default function Home() {
     }
     setIsModalOpen(true);
   };
+
+  // Sumber data slot di modal: sesi petugas aktif dari server (akurat lintas tab/perangkat).
+  const [serverSessions, setServerSessions] = useState<ServerSession[] | null>(null);
+  const refreshServerSessions = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/sessions", { credentials: "include" });
+      if (!res.ok) { setServerSessions(null); return; }
+      const data = await res.json();
+      setServerSessions(Array.isArray(data) ? data : []);
+    } catch {
+      setServerSessions(null);
+    }
+  }, []);
+  // Muat ulang setiap modal dibuka (tombol Kelola / menu Otorisasi Petugas).
+  useEffect(() => {
+    if (!isModalOpen || !isAdminLoggedIn) return;
+    refreshServerSessions();
+  }, [isModalOpen, isAdminLoggedIn, refreshServerSessions]);
 
   // Cek sesi cookie saat halaman dimuat (auto-login petugas & admin via JWT httpOnly cookie)
   const sessionCheckedRef = useRef(false);
@@ -378,6 +438,15 @@ export default function Home() {
     if (currentUserEmail && slots.find(s=>s.id===id)?.email.toLowerCase()===currentUserEmail.toLowerCase()) setCurrentUserEmail("");
     setSlots(prev=> prev.map(s=> s.id===id? {...s, name:"", email:"", ip:"", active:false, userId:undefined, loginAt:""}:s));
     await apiMutate("/api/petugas/logout").catch(() => {});
+  };
+  // Logout dari daftar slot modal: bila data berasal dari server, cabut sesi spesifik itu.
+  const handleSlotLogout = async (slotId: number, sessionId?: string) => {
+    if (sessionId) {
+      await apiMutate(`/api/admin/sessions/${sessionId}`, { method: "DELETE" }).catch(() => {});
+      await refreshServerSessions();
+      return;
+    }
+    await handleLogout(slotId);
   };
   const getSlotLabel = (slot: typeof slots[number])=>{
     if(slot.active && slot.name) return slot.name;
@@ -985,6 +1054,23 @@ export default function Home() {
   }
 
   function OfficerModal(){
+    // Data slot di modal: sesi aktif dari server bila tersedia; fallback ke state lokal.
+    const serverSlots = (() => {
+      if (serverSessions === null) return slots.map(s => ({...s, sessionId: undefined as string | undefined}));
+      const unique = new Map<number, ServerSession>();
+      for (const s of serverSessions) unique.set(s.userId, s);
+      const arr = Array.from(unique.values()).slice(0, 3);
+      return Array.from({ length: 3 }, (_, i) => {
+        const p = arr[i];
+        if (!p) return { id: i + 1, name: "", email: "", ip: "", active: false, role: "petugas" as const, userId: undefined, loginAt: "", sessionId: undefined as string | undefined };
+        return {
+          id: i + 1, name: p.nama, email: p.email, ip: "", active: true,
+          role: (p.role === "super_admin" ? "admin" : "petugas") as "admin" | "petugas",
+          userId: p.userId, loginAt: p.loginAt, sessionId: p.sessionId as string | undefined,
+        };
+      });
+    })();
+    const shownActive = serverSlots.filter(s => s.active).length;
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
         <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={()=>setIsModalOpen(false)}></div>
@@ -1002,12 +1088,11 @@ export default function Home() {
             {/* Ringkasan Kuota - Read Only */}
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
               <div className="flex items-center justify-between">
-                <p className="text-sm font-bold text-slate-900">Kuota Petugas: {activeCount} / 3 Terisi</p>
-                <span className="bg-emerald-100 text-emerald-700 text-xs font-bold px-3 py-1 rounded-full border border-emerald-200">{3-activeCount} Slot Tersedia</span>
+                <p className="text-sm font-bold text-slate-900">Kuota Petugas: {shownActive} / 3 Terisi</p>
+                <span className="bg-emerald-100 text-emerald-700 text-xs font-bold px-3 py-1 rounded-full border border-emerald-200">{3-shownActive} Slot Tersedia</span>
               </div>
               <div className="flex gap-1.5 mt-3">
-                {Array.from({length:3}).map((_,i)=>(
-                  <div key={i} className={`flex-1 h-2 rounded-full ${i < activeCount ? "bg-indigo-600" : "bg-slate-200"}`}></div>
+                {Array.from({length:3}).map((_,i)=>(<div key={i} className={`flex-1 h-2 rounded-full ${i < shownActive ? "bg-indigo-600" : "bg-slate-200"}`}></div>
                 ))}
               </div>
               <div className="flex justify-between mt-1">
@@ -1019,7 +1104,7 @@ export default function Home() {
             <div>
               <p className="text-sm font-bold text-slate-900 mb-3">Daftar 3 Slot Login Petugas</p>
               <div className="space-y-2">
-                {slots.map(s=>(
+                {serverSlots.map(s=>(
                   <div key={s.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 border border-slate-200 rounded-xl bg-white">
                     <div className="flex items-center gap-3 min-w-0">
                       <span className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold shrink-0 ${s.active?"bg-emerald-100 text-emerald-700":"bg-slate-100 text-slate-700"}`}>{s.id}</span>
@@ -1042,7 +1127,7 @@ export default function Home() {
                       {s.active ? (
                         <>
                           <span className="bg-emerald-100 text-emerald-700 text-[11px] font-bold px-2.5 py-1 rounded-full border border-emerald-200">Aktif</span>
-                          <button onClick={()=>handleLogout(s.id)} className="px-3 py-1.5 border border-rose-200 text-rose-600 hover:bg-rose-50 rounded-lg text-xs font-medium bg-white">Logout</button>
+                          <button onClick={()=>handleSlotLogout(s.id, s.sessionId)} className="px-3 py-1.5 border border-rose-200 text-rose-600 hover:bg-rose-50 rounded-lg text-xs font-medium bg-white">Logout</button>
                         </>
                       ) : (
                         <span className="bg-slate-100 text-slate-600 text-[11px] font-semibold px-2.5 py-1 rounded-full border border-slate-200">Slot Kosong</span>

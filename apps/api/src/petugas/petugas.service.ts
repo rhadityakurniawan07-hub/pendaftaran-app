@@ -1,4 +1,4 @@
-﻿import { Injectable, UnauthorizedException, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
+﻿import { Injectable, UnauthorizedException, BadRequestException, ServiceUnavailableException, HttpException, HttpStatus } from '@nestjs/common';
 import { OAuth2Client } from 'google-auth-library';
 import { PrismaService } from '../prisma.service.js';
 import { AuthJwtService, SessionMeta } from '../auth/jwt.service.js';
@@ -8,6 +8,7 @@ import { ChangePetugasPasswordDto } from './dto/change-password.dto.js';
 import { GoogleLoginDto } from './dto/google-login.dto.js';
 
 const MAX_FAILED_LOGINS = 5;
+const MAX_PETUGAS_SLOTS = 3;
 
 @Injectable()
 export class PetugasService {
@@ -16,6 +17,28 @@ export class PetugasService {
     private readonly authJwtService: AuthJwtService,
     private readonly auditLogService: AuditLogService,
   ) {}
+
+  /**
+   * Maksimal 3 petugas berbeda aktif bersamaan. Petugas yang sudah punya sesi
+   * aktif boleh login lagi (reuse slot), bukan menambah slot baru.
+   */
+  private async assertSlotAvailable(petugasId: number): Promise<void> {
+    const now = new Date();
+    const activeWhere = { petugasId: { not: null }, revokedAt: null, expiresAt: { gt: now } };
+    const mine = await this.prisma.session.count({ where: { ...activeWhere, petugasId } });
+    if (mine > 0) return;
+    const distinct = await this.prisma.session.findMany({
+      where: activeWhere,
+      select: { petugasId: true },
+      distinct: ['petugasId'],
+    });
+    if (distinct.length >= MAX_PETUGAS_SLOTS) {
+      throw new HttpException(
+        'Slot login petugas penuh (maksimal 3 petugas aktif). Tunggu petugas lain logout.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+  }
 
   async login(dto: PetugasLoginDto, meta: SessionMeta) {
     const email = dto.email.trim().toLowerCase();
@@ -51,6 +74,7 @@ export class PetugasService {
       );
     }
 
+    await this.assertSlotAvailable(actor.id);
     await this.authJwtService.resetFailedAttemptsPetugas(actor.id);
     const tokens = await this.authJwtService.issueTokens(actor, meta);
 
@@ -114,6 +138,7 @@ export class PetugasService {
       );
     }
 
+    await this.assertSlotAvailable(petugas.id);
     await this.authJwtService.resetFailedAttemptsPetugas(petugas.id);
     const actor = {
       id: petugas.id,

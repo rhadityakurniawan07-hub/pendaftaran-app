@@ -138,6 +138,55 @@ export class AdminService {
     };
   }
 
+  /**
+   * Sesi petugas yang masih aktif (belum logout/kedaluwarsa).
+   * Dipakai modal "Manajemen Login Petugas" sebagai sumber data slot.
+   */
+  async listActivePetugasSessions() {
+    const now = new Date();
+    const sessions = await this.prisma.session.findMany({
+      where: { petugasId: { not: null }, revokedAt: null, expiresAt: { gt: now } },
+      orderBy: { createdAt: 'asc' },
+      include: { petugas: { select: { id: true, nama: true, email: true, role: true } } },
+    });
+    return sessions.map((s) => ({
+      sessionId: s.id,
+      userId: s.petugas!.id,
+      nama: s.petugas!.nama,
+      email: s.petugas!.email,
+      role: s.petugas!.role,
+      loginAt: s.createdAt,
+      lastUsedAt: s.lastUsedAt,
+    }));
+  }
+
+  /** Cabut satu sesi petugas dari modal manajemen (setara memaksa logout). */
+  async revokePetugasSession(sessionId: string, meta: SessionMeta) {
+    const session = await this.prisma.session.findUnique({
+      where: { id: sessionId },
+      include: { petugas: { select: { id: true, email: true } } },
+    });
+    if (!session || session.petugasId === null) {
+      throw new BadRequestException('Sesi petugas tidak ditemukan');
+    }
+    if (session.revokedAt) return { success: true, message: 'Sesi sudah tidak aktif' };
+
+    await this.prisma.session.update({
+      where: { id: sessionId },
+      data: { revokedAt: new Date() },
+    });
+    await this.auditLogService.log({
+      actorEmail: meta.actorEmail ?? 'unknown',
+      actorRole: meta.actorRole ?? 'unknown',
+      action: 'REVOKE_SESSION',
+      entity: 'Petugas',
+      entityId: session.petugasId,
+      detail: `Sesi petugas ${session.petugas?.email ?? ''} dicabut oleh admin`,
+      ipAddress: meta.ipAddress ?? null,
+    });
+    return { success: true, message: 'Sesi petugas dicabut' };
+  }
+
   async logout(sid: string | undefined, meta: SessionMeta) {
     if (sid) {
       await this.authJwtService.revokeSession(sid);
