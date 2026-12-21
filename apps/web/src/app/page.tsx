@@ -84,12 +84,12 @@ export default function Home() {
     fetchWargaList();
   }, [fetchWargaList]);
 
-  const [slots, setSlots] = useState<Array<{id:number;name:string;email:string;ip:string;active:boolean;role:"admin"|"petugas"}>>(() => {
+  const [slots, setSlots] = useState<Array<{id:number;name:string;email:string;ip:string;active:boolean;role:"admin"|"petugas";userId?:number;loginAt?:string}>>(() => {
     try {
       if (typeof window !== "undefined") {
         const s = localStorage.getItem("officerSlots");
         if (s) {
-          const parsed = JSON.parse(s) as Array<{id:number;name?:string;email?:string;ip?:string;active?:boolean;role?:string}>;
+          const parsed = JSON.parse(s) as Array<{id:number;name?:string;email?:string;ip?:string;active?:boolean;role?:string;userId?:number;loginAt?:string}>;
           const base = Array.from({length:3},(_,i)=>({id:i+1,name:"",email:"",ip:"",active:false,role:"petugas" as const}));
           const seenEmails = new Set<string>();
           return base.map(b=>{
@@ -101,7 +101,7 @@ export default function Home() {
               return b;
             }
             if (p.active && email) seenEmails.add(email);
-            return {...b, name:p.name??"", email:p.email??"", ip:p.ip??"", active:!!p.active, role:p.role==="admin"?"admin" as const:"petugas" as const};
+            return {...b, name:p.name??"", email:p.email??"", ip:p.ip??"", active:!!p.active, role:p.role==="admin"?"admin" as const:"petugas" as const, userId: typeof p.userId==="number" ? p.userId : undefined, loginAt: typeof p.loginAt==="string" ? p.loginAt : ""};
           });
         }
       }
@@ -114,18 +114,18 @@ export default function Home() {
   const activeOfficer = slots.find(s=>s.active);
 
   // Isi slot secara idempoten: user yang sama (email) selalu memakai slotnya sendiri.
-  const fillSlotForUser = useCallback((prev: typeof slots, u: {name:string; email:string; role:"admin"|"petugas"}) => {
+  const fillSlotForUser = useCallback((prev: typeof slots, u: {name:string; email:string; role:"admin"|"petugas"; userId?:number}) => {
     const key = u.email.trim().toLowerCase();
     if (prev.some(s=>s.active && s.email.trim().toLowerCase()===key)) return prev;
     const empty = prev.find(s=>!s.active);
     if (!empty) return prev;
-    return prev.map(s=> s.id===empty.id ? {...s, name:u.name, email:u.email, ip:"sesi-cookie", active:true, role:u.role} : s);
+    return prev.map(s=> s.id===empty.id ? {...s, name:u.name, email:u.email, ip:"sesi-cookie", active:true, role:u.role, userId:u.userId, loginAt:new Date().toISOString()} : s);
   }, []);
   // Kosongkan hanya slot milik email tersebut (dipanggil saat logout eksplisit).
   const releaseSlotByEmail = (prev: typeof slots, email: string) => {
     const key = email.trim().toLowerCase();
     if (!key) return prev;
-    return prev.map(s=> s.active && s.email.trim().toLowerCase()===key ? {...s, name:"", email:"", ip:"", active:false} : s);
+    return prev.map(s=> s.active && s.email.trim().toLowerCase()===key ? {...s, name:"", email:"", ip:"", active:false, userId:undefined, loginAt:""} : s);
   };
 
   // Modal Manajemen Login Petugas hanya untuk Admin. Petugas: toast terkunci.
@@ -155,7 +155,7 @@ export default function Home() {
         setMustChangeSecret(profile.mustChangeSecret === true);
 
         const isSuperAdmin = profile.role === "super_admin";
-        setSlots(prev => fillSlotForUser(prev, { name: profile.nama, email: profile.email, role: isSuperAdmin ? "admin" : "petugas" }));
+        setSlots(prev => fillSlotForUser(prev, { name: profile.nama, email: profile.email, role: isSuperAdmin ? "admin" : "petugas", userId: profile.id }));
         setCurrentUserEmail(profile.email);
         setIsAdminLoggedIn(isSuperAdmin);
         setFase(3);
@@ -201,7 +201,7 @@ export default function Home() {
               throw new Error(Array.isArray(data.message) ? data.message.join(", ") : data.message || "Login Google gagal.");
             }
             if (!data.success || !data.petugas) throw new Error("Respons server tidak valid");
-            setSlots(prev => fillSlotForUser(prev, { name: data.petugas.nama, email: data.petugas.email, role: "petugas" }));
+            setSlots(prev => fillSlotForUser(prev, { name: data.petugas.nama, email: data.petugas.email, role: "petugas", userId: data.petugas.id }));
             setCurrentUserEmail(data.petugas.email);
             setFase(3);
             setIsFormOpen(true);
@@ -336,7 +336,7 @@ export default function Home() {
         throw new Error("Respons server tidak valid");
       }
 
-      setSlots(prev=> fillSlotForUser(prev, { name: data.petugas.nama, email: data.petugas.email, role: "petugas" }));
+      setSlots(prev=> fillSlotForUser(prev, { name: data.petugas.nama, email: data.petugas.email, role: "petugas", userId: data.petugas.id }));
       setCurrentUserEmail(data.petugas.email);
       setGatePassword("");
       setFase(3);
@@ -362,7 +362,7 @@ export default function Home() {
       // Fallback aman: bila email tidak terlacak, kosongkan slot petugas aktif pertama saja.
       if (released.every((s,i)=>s===prev[i])) {
         const first = prev.findIndex(s=>s.active && s.role==="petugas");
-        if (first>=0) return prev.map((s,i)=> i===first ? {...s, name:"", email:"", ip:"", active:false} : s);
+        if (first>=0) return prev.map((s,i)=> i===first ? {...s, name:"", email:"", ip:"", active:false, userId:undefined, loginAt:""} : s);
       }
       return released;
     });
@@ -376,12 +376,21 @@ export default function Home() {
 
   const handleLogout = async (id:number)=>{
     if (currentUserEmail && slots.find(s=>s.id===id)?.email.toLowerCase()===currentUserEmail.toLowerCase()) setCurrentUserEmail("");
-    setSlots(prev=> prev.map(s=> s.id===id? {...s, name:"", email:"", ip:"", active:false}:s));
+    setSlots(prev=> prev.map(s=> s.id===id? {...s, name:"", email:"", ip:"", active:false, userId:undefined, loginAt:""}:s));
     await apiMutate("/api/petugas/logout").catch(() => {});
   };
   const getSlotLabel = (slot: typeof slots[number])=>{
     if(slot.active && slot.name) return slot.name;
-    return "Kosong (Menunggu Input Admin)";
+    return "Kosong (Menunggu Petugas Login)";
+  };
+
+  // Format waktu login untuk kartu slot: dd/MM/yyyy HH.mm
+  const formatLoginAt = (iso?: string) => {
+    if (!iso) return "-";
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return "-";
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${pad(d.getDate())}/${pad(d.getMonth()+1)}/${d.getFullYear()} ${pad(d.getHours())}.${pad(d.getMinutes())}`;
   };
 
   const handleAdminTriggerClick = () => {
@@ -415,7 +424,7 @@ export default function Home() {
         throw new Error("Respons server tidak valid");
       }
 
-      setSlots(prev => fillSlotForUser(prev, { name: data.admin.username, email: data.admin.email, role: "admin" }));
+      setSlots(prev => fillSlotForUser(prev, { name: data.admin.username, email: data.admin.email, role: "admin", userId: data.admin.id }));
       setCurrentUserEmail(data.admin.email);
 
       setIsAdminLoggedIn(true);
@@ -448,7 +457,7 @@ export default function Home() {
       const released = releaseSlotByEmail(prev, em);
       if (released.every((s,i)=>s===prev[i])) {
         const idx = prev.findIndex(s=>s.active && s.role==="admin");
-        if (idx>=0) return prev.map((s,i)=> i===idx ? {...s, name:"", email:"", ip:"", active:false} : s);
+        if (idx>=0) return prev.map((s,i)=> i===idx ? {...s, name:"", email:"", ip:"", active:false, userId:undefined, loginAt:""} : s);
       }
       return released;
     });
@@ -494,7 +503,7 @@ export default function Home() {
       setMustChangeSecret(false);
       setIsSecretModalOpen(false);
       setSecretForm({ current:"", next:"", confirm:"" });
-      setSlots(prev => prev.map(s => s.active ? {...s, name:"", email:"", ip:"", active:false} : s));
+      setSlots(prev => prev.map(s => s.active ? {...s, name:"", email:"", ip:"", active:false, userId:undefined, loginAt:""} : s));
       setIsAdminLoggedIn(false);
       setFase(1);
       setApiError("");
@@ -826,12 +835,12 @@ export default function Home() {
                     <form onSubmit={handleGateVerifikasi} className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 space-y-4">
                       {gateError && <div className="bg-red-50 border border-red-200 text-red-700 p-3 rounded-lg text-sm mb-4">{gateError}</div>}
                       <div>
-                        <label className="block text-sm font-medium text-slate-700 mb-1.5">Email Kedinasan Petugas <span className="text-red-500">*</span></label>
+                        <label className="block text-sm font-medium text-slate-700 mb-1.5">Email Petugas <span className="text-red-500">*</span></label>
                         <div className="relative">
                           <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M22 6l-10 7L2 6"/></svg>
                           </span>
-                          <input value={gateEmail} onChange={e=>setGateEmail(e.target.value)} placeholder="Contoh: nama.petugas@gmail.com atau NIK" className={`w-full pl-10 pr-4 py-3 border rounded-xl focus:ring-2 outline-none text-sm text-slate-900 placeholder:text-slate-400 bg-white ${gateError ? "border-red-500 focus:ring-red-500 focus:border-red-500" : "border-slate-300 focus:ring-[#2563eb] focus:border-[#2563eb]"}`} />
+                          <input value={gateEmail} onChange={e=>{setGateEmail(e.target.value); if(gateError) setGateError("");}} placeholder="Contoh: nama.petugas@gmail.com atau email terdaftar" className={`w-full pl-10 pr-4 py-3 border rounded-xl focus:ring-2 outline-none text-sm text-slate-900 placeholder:text-slate-400 bg-white ${gateError ? "border-red-500 focus:ring-red-500 focus:border-red-500" : "border-slate-300 focus:ring-[#2563eb] focus:border-[#2563eb]"}`} />
                         </div>
                       </div>
                       <div>
@@ -843,7 +852,7 @@ export default function Home() {
                           <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15a3 3 0 100-6 3 3 0 000 6z"/><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5a2 2 0 00-2 2v6a2 2 0 002 2h14a2 2 0 002-2v-6a2 2 0 002-2z"/></svg>
                           </span>
-                          <input type={gateShowPassword?"text":"password"} value={gatePassword} onChange={e=>setGatePassword(e.target.value)} placeholder="••••••••" className={`w-full pl-10 pr-11 py-3 border rounded-xl focus:ring-2 outline-none text-sm text-slate-900 placeholder:text-slate-400 bg-white ${gateError ? "border-red-500 focus:ring-red-500 focus:border-red-500" : "border-slate-300 focus:ring-[#2563eb] focus:border-[#2563eb]"}`} />
+                          <input type={gateShowPassword?"text":"password"} value={gatePassword} onChange={e=>{setGatePassword(e.target.value); if(gateError) setGateError("");}} placeholder="••••••••" className={`w-full pl-10 pr-11 py-3 border rounded-xl focus:ring-2 outline-none text-sm text-slate-900 placeholder:text-slate-400 bg-white ${gateError ? "border-red-500 focus:ring-red-500 focus:border-red-500" : "border-slate-300 focus:ring-[#2563eb] focus:border-[#2563eb]"}`} />
                           <button type="button" onClick={()=>setGateShowPassword(!gateShowPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-sm">{gateShowPassword?"🙈":"👁"}</button>
                         </div>
                       </div>
@@ -1004,7 +1013,6 @@ export default function Home() {
               <div className="flex justify-between mt-1">
                 <span className="text-[10px] text-slate-500 font-medium">1 Slot</span><span className="text-[10px] text-slate-500 font-medium">3 Slot</span>
               </div>
-              <button onClick={()=>setIsSensored(!isSensored)} className="mt-3 w-full sm:w-auto px-4 py-2 bg-white border border-slate-300 text-slate-700 text-xs font-semibold rounded-lg hover:bg-slate-50">{isSensored?"Buka Sensor":"Tutup Sensor"}</button>
             </div>
 
             {/* Daftar 3 Slot - Read Only Monitoring */}
@@ -1012,21 +1020,25 @@ export default function Home() {
               <p className="text-sm font-bold text-slate-900 mb-3">Daftar 3 Slot Login Petugas</p>
               <div className="space-y-2">
                 {slots.map(s=>(
-                  <div key={s.id} className="flex items-center justify-between p-3 border border-slate-200 rounded-xl bg-white">
+                  <div key={s.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 border border-slate-200 rounded-xl bg-white">
                     <div className="flex items-center gap-3 min-w-0">
                       <span className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold shrink-0 ${s.active?"bg-emerald-100 text-emerald-700":"bg-slate-100 text-slate-700"}`}>{s.id}</span>
                       <div className="min-w-0">
                         {s.active ? (
                           <>
-                            <p className="text-sm font-bold text-slate-900 truncate">Slot #{s.id} - {s.name}</p>
-                            <p className="text-xs font-medium text-slate-700 truncate">{isSensored ? "••••@desa.id" : s.email} • {s.ip}</p>
+                            <p className="text-sm font-bold text-slate-900 truncate flex items-center gap-2">
+                              <span className="truncate">Slot #{s.id} - {s.name || "(tanpa nama)"}</span>
+                              <span className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border ${s.role==="admin" ? "bg-amber-100 text-amber-700 border-amber-200" : "bg-indigo-100 text-indigo-700 border-indigo-200"}`}>{s.role==="admin" ? "Admin" : "Petugas"}</span>
+                            </p>
+                            <p className="text-xs font-medium text-slate-700 truncate" title={s.email}>{s.email} • Login: {formatLoginAt(s.loginAt)}</p>
+                            {s.userId !== undefined && <p className="text-[10px] text-slate-400">ID pengguna: {s.userId}</p>}
                           </>
                         ) : (
                           <p className="text-sm font-medium text-slate-500">Slot #{s.id} - {getSlotLabel(s)}</p>
                         )}
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
                       {s.active ? (
                         <>
                           <span className="bg-emerald-100 text-emerald-700 text-[11px] font-bold px-2.5 py-1 rounded-full border border-emerald-200">Aktif</span>
