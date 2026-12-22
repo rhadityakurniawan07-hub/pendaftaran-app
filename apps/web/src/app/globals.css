@@ -71,6 +71,12 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
+/* Tinggi viewport dinamis (address bar HP muncul/hilang) dengan fallback. */
+.h-viewport {
+  height: 100vh;
+  height: 100dvh;
+}
+
 /* Sembunyikan scrollbar (tetap bisa scroll via wheel/sentuh) */
 .no-scrollbar {
   scrollbar-width: none;

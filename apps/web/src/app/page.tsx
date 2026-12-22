@@ -1026,8 +1026,8 @@ export default function Home() {
     const adminSlot = slots.find(s=>s.id===1 && s.active);
     const petugasSlot = slots.find(s=>s.id!==1 && s.active);
     return (
-      <aside className={`fixed inset-y-0 left-0 z-40 w-72 max-w-[80vw] lg:w-[280px] lg:max-w-none lg:sticky lg:top-0 h-screen bg-slate-900 text-white flex flex-col shrink-0 overflow-hidden transition-transform duration-300 lg:translate-x-0 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}`}>
-        <div className="px-6 py-5 border-b border-slate-800">
+      <aside className={`fixed inset-y-0 left-0 z-40 w-72 max-w-[80vw] lg:w-[280px] lg:max-w-none lg:sticky lg:top-0 h-viewport bg-slate-900 text-white flex flex-col shrink-0 overflow-x-hidden transition-transform duration-300 lg:translate-x-0 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}`}>
+        <div className="px-6 py-5 border-b border-slate-800 shrink-0">
 <div className="flex items-center gap-3">
               <div className="w-9 h-9 bg-indigo-600 rounded-xl flex items-center justify-center text-white font-bold text-sm">⛊</div>
               <div>
@@ -1044,7 +1044,7 @@ export default function Home() {
             </div>
         </div>
         {/* Widget Status */}
-        <div className="px-4 py-3">
+        <div className="px-4 py-3 shrink-0">
           <div className="bg-slate-800 rounded-xl p-3 border border-slate-700">
             <p className="text-xs font-semibold text-slate-300">Sesi Petugas Aktif</p>
             <p className="text-sm font-bold text-white mt-1">({activeCount}/3 Petugas Login)</p>
@@ -1082,7 +1082,7 @@ export default function Home() {
             <a className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-slate-500 text-sm"><span>⚙</span> Konfigurasi Sistem</a>
           </nav>
         </div>
-        <div className="px-4 py-3 border-t border-slate-800">
+        <div className="px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] border-t border-slate-800 shrink-0 mt-auto">
           {isAdminLoggedIn ? (
             <div className="space-y-3">
               <div className="flex items-center gap-3 p-3 bg-amber-900/30 border border-amber-700/50 rounded-xl">
@@ -1491,10 +1491,10 @@ export default function Home() {
   }
 
   return (
-    <div className="h-screen overflow-hidden bg-[#f1f5f9] flex">
+    <div className="h-viewport overflow-hidden bg-[#f1f5f9] flex">
       <Sidebar />
       {sidebarOpen && <div className="fixed inset-0 bg-black/50 z-30 lg:hidden" onClick={()=>setSidebarOpen(false)} />}
-      <div className="flex-1 flex flex-col min-w-0 h-screen min-h-0">
+      <div className="flex-1 flex flex-col min-w-0 h-viewport min-h-0">
         {/* Header Konten Kanan */}
         <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20">
           <button onClick={()=>setSidebarOpen(v=>!v)} className="lg:hidden w-10 h-10 shrink-0 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center text-xl" aria-label="Buka/tutup menu">☰</button>
