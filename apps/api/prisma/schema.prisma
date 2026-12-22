@@ -99,6 +99,13 @@ model Session {
   @@index([expiresAt])
 }
 
+/// Pengaturan aplikasi global (key-value), mis. jumlah baris Data Warga per halaman.
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
 model AuditLog {
   id         Int      @id @default(autoincrement())
   actorEmail String

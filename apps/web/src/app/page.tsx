@@ -49,7 +49,10 @@ export default function Home() {
   const [dashboardView, setDashboardView] = useState<"dashboard"|"dataWarga"|"laporan">("dashboard");
   const [dataWargaFilter, setDataWargaFilter] = useState("Keseluruhan Warga");
   const [dataWargaDusun, setDataWargaDusun] = useState("Semua Dusun");
-  const [dataWargaShowCount, setDataWargaShowCount] = useState(10);
+  const [dataWargaShowCount, setDataWargaShowCount] = useState(200);
+  const [dataWargaPageSizeDraft, setDataWargaPageSizeDraft] = useState(200);
+  const [dataWargaPageSizeSaving, setDataWargaPageSizeSaving] = useState(false);
+  const [dataWargaPageSizeMsg, setDataWargaPageSizeMsg] = useState("");
   const [dataWargaPage, setDataWargaPage] = useState(1);
   const [editingResident, setEditingResident] = useState<number|null>(null);
 
@@ -200,6 +203,51 @@ export default function Home() {
     if (!isModalOpen || !isAdminLoggedIn) return;
     refreshServerSessions();
   }, [isModalOpen, isAdminLoggedIn, refreshServerSessions]);
+
+  // Jumlah baris Data Warga per halaman (diatur Admin, dibaca semua petugas).
+  const fetchPageSize = useCallback(async () => {
+    try {
+      const res = await fetch("/api/settings/data-warga-page-size", { credentials: "include" });
+      if (!res.ok) return;
+      const d = await res.json();
+      const n = Number(d?.pageSize);
+      if (Number.isInteger(n) && n > 0) {
+        setDataWargaShowCount(n);
+        setDataWargaPageSizeDraft(n);
+      }
+    } catch {}
+  }, []);
+  useEffect(() => {
+    if (fase === 3) fetchPageSize();
+  }, [fase, fetchPageSize]);
+
+  const savePageSize = async (n: number) => {
+    if (!Number.isInteger(n) || n < 1 || n > 1000) {
+      setDataWargaPageSizeMsg("Masukkan angka bulat 1-1000.");
+      return;
+    }
+    setDataWargaPageSizeSaving(true);
+    setDataWargaPageSizeMsg("");
+    try {
+      const res = await apiMutate("/api/admin/settings/data-warga-page-size", {
+        method: "PUT",
+        body: JSON.stringify({ pageSize: n }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(Array.isArray(d.message) ? d.message.join(", ") : d.message || "Gagal menyimpan pengaturan");
+      }
+      const saved = Number(d.pageSize ?? n);
+      setDataWargaShowCount(saved);
+      setDataWargaPageSizeDraft(saved);
+      setDataWargaPage(1);
+      setDataWargaPageSizeMsg(`Tersimpan: ${saved} data per halaman.`);
+    } catch (e) {
+      setDataWargaPageSizeMsg(e instanceof Error ? e.message : "Gagal menyimpan pengaturan");
+    } finally {
+      setDataWargaPageSizeSaving(false);
+    }
+  };
 
   // Cek sesi cookie saat halaman dimuat (auto-login petugas & admin via JWT httpOnly cookie)
   const sessionCheckedRef = useRef(false);
@@ -1107,6 +1155,22 @@ export default function Home() {
             <p className="text-sm text-indigo-100 mt-1">Pemantauan sesi • Maksimal 3 sesi (1 Admin + 2 Petugas)</p>
           </div>
           <div className="p-6 space-y-5 bg-white overflow-y-auto">
+            {/* Pengaturan Tampilan Data Warga - Admin Only */}
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
+              <p className="text-sm font-bold text-slate-900">Tampilan Data Warga</p>
+              <p className="text-xs text-slate-500 mt-0.5">Jumlah baris per halaman. Berlaku untuk Admin dan semua Petugas.</p>
+              <div className="flex flex-wrap items-center gap-2 mt-3">
+                <select value={dataWargaPageSizeDraft} onChange={e=>setDataWargaPageSizeDraft(Number(e.target.value))} className="px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900">
+                  {Array.from(new Set([10, 25, 50, 100, 200, dataWargaPageSizeDraft])).sort((a, b) => a - b).map(n => (
+                    <option key={n} value={n}>{n} Data</option>
+                  ))}
+                </select>
+                <input type="number" min={1} max={1000} value={dataWargaPageSizeDraft} onChange={e=>setDataWargaPageSizeDraft(Number(e.target.value))} className="w-24 px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900" />
+                <button onClick={()=>savePageSize(dataWargaPageSizeDraft)} disabled={dataWargaPageSizeSaving} className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg">{dataWargaPageSizeSaving ? "Menyimpan..." : "Simpan"}</button>
+              </div>
+              {dataWargaPageSizeMsg && <p className="text-xs mt-2 text-slate-600">{dataWargaPageSizeMsg}</p>}
+            </div>
+
             {/* Ringkasan Kuota - Read Only */}
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
               <div className="flex items-center justify-between">
@@ -1508,11 +1572,15 @@ export default function Home() {
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
                   <label className="text-sm text-slate-700 flex items-center gap-2">Tampilkan
-                    <select value={dataWargaShowCount} onChange={e=>{setDataWargaShowCount(Number(e.target.value)); setDataWargaPage(1)}} className="px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900">
-                      <option value={10}>10 Data</option>
-                      <option value={25}>25 Data</option>
-                      <option value={50}>50 Data</option>
-                    </select>
+                    {isAdminLoggedIn ? (
+                      <select value={dataWargaShowCount} onChange={e=>savePageSize(Number(e.target.value))} className="px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900">
+                        {Array.from(new Set([10, 25, 50, 100, 200, dataWargaShowCount])).sort((a, b) => a - b).map(n => (
+                          <option key={n} value={n}>{n} Data</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span title="Diatur oleh Admin" className="px-2 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-sm font-semibold text-slate-700">{dataWargaShowCount} Data</span>
+                    )}
                   </label>
                   <div className="ml-auto relative">
                     <input value={searchQuery} onChange={e=>{setSearchQuery(e.target.value); setDataWargaPage(1)}} placeholder="Cari: Ketik nama, NIK, alamat..." className="pl-9 pr-3 py-2 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 placeholder:text-slate-400 w-72" />
